@@ -265,6 +265,26 @@ func material_difference(first: Image, second: Image) -> float:
 	return total / count
 
 
+static func advance_reveal(effect: FilterCarousel, fraction: float) -> void:
+	var steps := 16
+	for frame in range(steps):
+		effect._process(FilterCarousel.TRANSITION_SECONDS * fraction / steps)
+	pass
+
+
+static func stalled_frame_does_not_skip_reveal_test() -> void:
+	var effect := FilterCarousel.new()
+	effect._ready()
+	effect.on_agent_start(1)
+	effect.show_next_preset()
+	advance_reveal(effect, 0.5)
+	effect._process(3.0)
+	assert(effect.incoming.visible and effect.progress > 0.5)
+	assert(float(effect.incoming_material.get_shader_parameter("reveal")) < 0.65)
+	effect.free()
+	pass
+
+
 static func rapid_turns_complete_the_current_reveal_test() -> void:
 	var effect := FilterCarousel.new()
 	effect._ready()
@@ -279,11 +299,11 @@ static func rapid_turns_complete_the_current_reveal_test() -> void:
 	assert(destination == effect.preset_order[1])
 	for i in range(10):
 		effect.on_turn_start(1)
-	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	advance_reveal(effect, 0.5)
 	assert(effect.incoming.visible and effect.current_preset_name == initial)
 	assert(is_equal_approx(effect.current_strength(), FilterCarousel.PLAYBACK_STRENGTH))
 	assert(is_equal_approx(effect.progress, 0.5))
-	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	advance_reveal(effect, 0.5)
 	assert(not effect.incoming.visible)
 	assert(effect.current_preset_name == FilterCarousel.PRESETS[destination]["name"])
 	effect._process(FilterCarousel.HOLD_SECONDS)
@@ -520,7 +540,7 @@ func reveal_preserves_glyphs_and_parent_opacity_test() -> void:
 	var target := effect.find_first_mode(43)
 	effect.preset_order[1] = target
 	effect.show_next_preset()
-	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.5)
+	advance_reveal(effect, 0.5)
 	effect.set_process(false)
 	# Hold the material clock at the reference exposure through all three samples.
 	effect.set_shared("signal_time", 0.0)
@@ -646,6 +666,32 @@ func texture_spacing_follows_ui_scale_test() -> void:
 	pass
 
 
+func fade_and_reveal_share_easing_test() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var effect := FilterCarousel.new()
+	tree.root.add_child.call_deferred(effect)
+	await effect.ready
+	await tree.process_frame
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, true)
+	effect.fade_tween.pause()
+	effect.show_next_preset()
+	for weight in [0.15625, 0.5, 0.84375]:
+		effect.fade_tween.custom_step(effect.fade_in_seconds() * 0.25)
+		advance_reveal(effect, 0.25)
+		assert(is_equal_approx(effect.modulate.a, weight))
+		assert(is_equal_approx(float(effect.incoming_material.get_shader_parameter("reveal")), weight))
+	effect.fade_tween.custom_step(effect.fade_in_seconds() * 0.25)
+	effect.set_visual_visible(false, true)
+	effect.fade_tween.pause()
+	effect.fade_tween.custom_step(effect.fade_out_seconds() * 0.25)
+	assert(is_equal_approx(effect.modulate.a, 0.84375))
+	effect.fade_tween.custom_step(effect.fade_out_seconds())
+	assert(not effect.visible and is_equal_approx(effect.modulate.a, 1.0))
+	effect.free()
+	pass
+
+
 func takeover_during_fade_preserves_opacity_test() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var effect := FilterCarousel.new()
@@ -680,11 +726,11 @@ static func takeover_during_reveal_keeps_the_next_deck_intact_test() -> void:
 	effect._process(FilterCarousel.HOLD_SECONDS)
 	var destination := effect.next_index
 	assert(destination >= 0)
-	effect._process(FilterCarousel.TRANSITION_SECONDS * 0.4)
+	advance_reveal(effect, 0.4)
 	effect.on_agent_start(2)
 	effect.on_turn_start(2)
 	assert(effect.next_index == destination)
-	effect._process(FilterCarousel.TRANSITION_SECONDS)
+	advance_reveal(effect, 1.0)
 	assert(effect.current_preset_name == FilterCarousel.PRESETS[destination]["name"])
 	effect._process(FilterCarousel.HOLD_SECONDS)
 	assert(effect.next_index == effect.preset_order[0])

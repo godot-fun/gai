@@ -3,12 +3,16 @@ render_mode unshaded;
 
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
+// Field RG encodes distance (four steps per cell) and nearest edge contrast.
+// B is the remaining life of a change. A is reserved for motion detection.
+uniform sampler2D field : repeat_disable, filter_linear;
 uniform vec2 map_size = vec2(1920.0, 1080.0);
-uniform float line_count = 127.0;
-uniform float relief_amount : hint_range(0.0, 1.0) = 0.0;
-uniform float raster_phase = 0.0;
-uniform vec4 wave;
-uniform vec4 echo;
+uniform float pitch = 1.0;
+uniform float brightness = 0.0;
+uniform float cycle = 0.0;
+uniform vec2 sweep = vec2(1.0, 0.0);     // Opening and closing fronts.
+uniform vec3 tool = vec3(0.0, 1.0, 0.0); // Running, result progress, failure.
+uniform vec3 pointer;                    // Local UV and recent movement.
 uniform vec4 accent_color : source_color;
 uniform vec4 low_color : source_color;
 uniform vec4 high_color : source_color;
@@ -20,148 +24,138 @@ float bell(float x) {
 	return exp2(-x * x);
 }
 
-// A tilted raster folded into ridges and enclosed basins. Every oscillator completes
-// an integer number of cycles before raster_phase wraps, including the moving lights.
-vec2 terrain(vec2 p, float t) {
-	vec2 q = p;
-	q.x += 0.068 * sin(6.3 * p.y + 2.5 * p.x - t) + 0.027 * sin(10.0 * p.y - 6.0 * p.x + 2.0 * t);
-	q.y += 0.080 * sin(5.8 * p.x - 3.3 * p.y + 2.0 * t) + 0.046 * cos(8.4 * p.x + 4.5 * p.y - t);
-	float height = 0.097 * sin(6.8 * q.y + 4.5 * q.x + 0.2 + t)
-		+ 0.063 * cos(6.5 * q.x - 4.1 * q.y - 1.0 - 2.0 * t)
-		+ 0.027 * cos(12.9 * q.x + 9.8 * q.y - t) + 0.016 * sin(17.0 * q.y - 12.0 * q.x + 2.0 * t)
-		+ 0.005 * sin(26.0 * q.x - 18.0 * q.y + 3.0 * sin(14.5 * p.y - 3.0 * t) + t)
-		+ 0.002 * cos(44.0 * q.y + 15.0 * q.x + 2.0 * t);
-	return vec2(q.y * 0.29 + height, height);
+float pulse_profile(float x, float width) {
+	return bell(x * (x > 0.0 ? 4.0 : 1.0) / width);
 }
 
-// Read the footprint of whole text runs and panels, never the displaced glyphs.
-// The first sample is shared with the text protection pass.
-float ui_height(vec2 uv) {
-	float local = visual_peak(abs(textureLod(ui, uv, 4.6).rgb - paper.rgb));
-	float region = visual_peak(abs(textureLod(ui, uv, 5.8).rgb - paper.rgb));
-	return smoothstep(0.0, 0.135, region) * 0.033 + smoothstep(0.0, 0.16, local) * 0.012;
+// Two contours resolve as a single rounded junction when the paths meet.
+float junction(float a, float b, float radius) {
+	float w = max(radius - abs(a - b), 0.0) / radius;
+	return min(a, b) - 0.25 * radius * w * w;
 }
 
-float beacon(vec2 px) {
-	float r = length(px);
-	float a = max(abs(px.x), abs(px.y));
-	float b = min(abs(px.x), abs(px.y));
-	float arc = bell((r - 8.0) * 1.08) * smoothstep(1.4, 2.4, b);
-	float tick = bell((a - 12.0) / 4.0) * (1.0 - smoothstep(0.0, 1.0, b));
-	return 0.36 * bell(r * 0.072) + 1.9 * bell(r / 2.3) + arc + tick;
+float border_distance(vec2 px, vec2 extent) {
+	vec2 gap = min(px, extent - px);
+	return max(0.0, junction(gap.x, gap.y, clamp(min(gap.x, gap.y) * 1.5, 10.0, 34.0)));
 }
 
-// Return displacement, illumination, crest and marker. Measure time of arrival relative
-// to the farthest corner. The same band then takes the same time to pass at any resolution.
-vec4 seismic_front(vec4 source, vec2 uv, float height, float span, float pitch) {
-	if (source.w == 0.0) {
-		return vec4(0.0);
-	}
-	vec2 delta = (uv - source.xy) * map_size;
-	float reach = length(max(source.xy, 1.0 - source.xy) * map_size);
-	float radius = length(delta);
-	float d = (radius + min(radius, span * 0.56) * height * 0.38) / reach - source.z;
-	float marker = radius < 40.0 * pitch ? beacon(delta / pitch) : 0.0;
-	float strength = abs(source.w);
-	if (abs(d) > 0.17) {
-		return vec4(0.0, 0.0, 0.0, marker * strength);
-	}
-	float surge = bell(d * 23.0);
-	float wake = bell((d + 0.061) * 31.0);
-	float crest = bell(d * 61.0) + 0.20 * bell(d * 133.0);
-	return vec4(surge - 0.62 * wake, surge + 0.48 * wake, crest, marker) * strength;
+// Resolve even one-pixel panel edges from the native screen. Exclude text strokes.
+float native_rim(vec3 base, vec2 uv, vec2 texel) {
+	vec2 dx = vec2(texel.x, 0.0);
+	vec2 dy = vec2(0.0, texel.y);
+	vec3 a = abs(textureLod(ui, uv - dx, 0.0).rgb - base);
+	vec3 b = abs(textureLod(ui, uv + dx, 0.0).rgb - base);
+	vec3 c = abs(textureLod(ui, uv - dy, 0.0).rgb - base);
+	vec3 d = abs(textureLod(ui, uv + dy, 0.0).rgb - base);
+	float edge = visual_peak(max(max(a, b), max(c, d)));
+	return smoothstep(0.008, 0.036, edge) * (1.0 - smoothstep(0.08, 0.28, edge));
 }
 
-// A faint survey grid shows through the flat, open spaces between contour groups.
-float registration(vec2 px) {
-	vec2 cell = abs(fract(px / 14.0 + 0.5) - 0.5) * 14.0;
-	vec2 crosshair = abs(fract(px / 98.0 + 0.5) - 0.5) * 98.0;
-	float tick = (1.0 - smoothstep(0.0, 1.1, min(crosshair.x, crosshair.y)))
-		* (1.0 - smoothstep(2.6, 4.4, max(crosshair.x, crosshair.y)));
-	return exp2(-dot(cell, cell) * 1.64) * 0.16 + tick * 0.38;
+float coverage(vec4 reading, vec2 uv) {
+	float ink = smoothstep(0.111, 0.142, visual_peak(abs(reading.rgb - paper.rgb)));
+	float local = visual_peak(abs(textureLod(ui, uv, 2.0).rgb - reading.rgb));
+	float available = (1.0 - ink) * (1.0 - smoothstep(0.02, 0.088, local));
+	return available * mix(1.0, 0.34, reading.a) * (light_theme ? 0.90 : 1.0);
+}
+
+// Each diagonal carries a pulse through two adjoining sides of a closed path.
+// Project the tangent onto all four directions, blending the trails at corners.
+// Integral frequencies ensure all motion joins continuously at the end of a cycle.
+vec3 flow(vec2 point, vec2 normal, float lane) {
+	vec2 diagonal = vec2(point.x + point.y, point.x - point.y);
+	vec2 tangent = vec2(normal.x - normal.y, -normal.x - normal.y);
+	vec4 weights = max(vec4(tangent, -tangent), vec4(0.0));
+	weights *= weights * 0.5;
+	float offset = 0.093 * lane + 0.073 * sin(lane * 2.12);
+	vec4 spans = vec4(diagonal, -diagonal) / 833.0 + vec4(0.02, 0.24, 0.67, 0.45);
+	vec4 along = (fract(spans - 9.0 * cycle - offset) - 0.5) * 833.0;
+	vec4 asymmetric = abs(along) + 4.0 * max(along, vec4(0.0));
+	vec4 trail = exp2(-asymmetric * 0.011);
+	vec4 head = exp2(-asymmetric * 0.058);
+	vec4 tip = exp2(-0.087 * along * along);
+	return vec3(dot(weights, trail), dot(weights, head), dot(weights, tip));
 }
 
 void fragment() {
-	vec4 reading = protected_ui(SCREEN_UV);
-	float span = min(map_size.y, map_size.x * 1.25);
-	float pitch = clamp(span / 1070.0, 1.0, 1.48);
-	vec2 px = (UV - 0.5) * map_size;
-	vec2 p = px / span;
-	float t = raster_phase / 16.0;
-	vec2 field = terrain(p, t * 0.5);
-	float lift = ui_height(SCREEN_UV);
-	vec4 primary = seismic_front(wave, UV, field.y - lift, span, pitch);
-	vec4 secondary = seismic_front(echo, UV, field.y - lift, span, pitch);
-	vec4 impact = primary + secondary;
-
-	// Limit deflection in units of contour spacing. Otherwise a single crest can
-	// sweep several lines past one pixel in a frame on a high-DPI screen.
-	float density = min(line_count / map_size.y, 0.13) * span;
-	float level = field.x * density - lift * min(density, 136.0) + 0.40 * impact.x;
-
-	// Derive the width from the continuous field, before wrapping the contour phase.
-	vec2 gradient = vec2(dFdx(level), dFdy(level));
-	float slope = max(length(gradient), 0.00001);
-	vec2 normal = gradient * inversesqrt(dot(gradient, gradient) + 0.00056);
-	float steep = smoothstep(0.0, 0.126, slope);
-	float lit = 0.5 + 0.5 * dot(normal, vec2(0.53, 0.848));
-	float ridge = smoothstep(-0.12, 0.12, field.y);
-	float index = floor(level + 0.5);
-	// Every fifth contour is a double ruling. A dashed one falls between them.
-	float rank = mod(index, 5.0);
-	float major = 1.0 - step(0.5, rank);
-	float minor = 1.0 - step(0.5, abs(rank - 3.0));
-	float cell = abs(level - index);
-	// Broaden a moving line on either side of the crest while conserving its
-	// integrated intensity. At the crest itself the line is nearly stationary.
-	float radius = slope * pitch;
-	float footprint = length(vec2(radius, 0.014 + 0.112 * max(0.0, impact.y - 0.62 * impact.z)));
-	float dist = cell / radius;
-	float line = (1.0 - smoothstep(0.05, 1.06 + 0.44 * major, cell / footprint)) * radius / footprint;
-	float halo = bell(dist * 0.46) * (1.0 - smoothstep(0.28, 0.5, cell));
-	float resolved = 1.0 - smoothstep(0.23, 0.47, radius);
-
-	// Each isoline carries a moving light. Reduce the sharp core where the contour
-	// turns parallel to the wavefront so it never stretches into a long flash.
-	float transit = dot(p, vec2(1.16, -0.75)) + 0.32 * sin(index * 2.35) + 0.12 * cos(index * 0.89) - 11.0 * t / TAU;
-	float trail = fract(transit) - 0.5;
-	float along = smoothstep(0.12, 0.88, abs(dot(normal, vec2(0.55, 0.84))));
-	float beam = bell(trail * (trail < 0.0 ? 7.0 : 24.0));
-	float packet = bell(trail * (trail < 0.0 ? 26.0 : 75.0)) * (0.26 + 0.74 * along);
-	float bead = bell(trail * 260.0) * along;
-	float spark = beam * 0.26 + packet * 0.56 + bead * 1.08;
-	float dash = smoothstep(-0.3, 0.65, sin(dot(px / pitch, vec2(0.54, 0.32)) + index * 3.0 - 8.0 * raster_phase));
-	float stroke = 1.0 - minor * 0.85 * (1.0 - dash);
-	float pulse = smoothstep(0.45, 0.99, sin(index * 7.2 + 3.0 * t));
-	float light = (0.20 + 0.93 * lit) * mix(0.56, 1.0, steep) + 0.34 * pulse;
-	float gain = (0.45 + 0.22 * ridge + 0.64 * major) * light * stroke;
-	float energy = impact.y + impact.z;
-	float lines = line * (0.54 * gain + 0.58 * energy + 0.75 * spark)
-		+ halo * (0.087 * gain + 0.18 * energy + 0.10 * beam + 0.56 * bead);
-	float split = bell((dist - 2.55) * 1.64) * major * smoothstep(0.07, 0.29, level - index);
-	lines += split * (0.38 + 0.38 * beam) * (1.0 - smoothstep(0.35, 0.49, cell)) * lit;
-
-	float marks = registration(px / pitch) * (1.0 - 0.74 * steep + 1.65 * impact.y + 1.45 * impact.z);
-	float plane = ridge * (0.083 + 0.16 * lit) * mix(0.49, 1.1, fract(level * 0.2)) + steep * lit * 0.079;
-	float coverage = plane + marks + resolved * lines + 0.131 * impact.y + 0.21 * impact.z + impact.w;
-
-	vec3 dye = mix(low_color.rgb, accent_color.rgb, 0.085 + 0.84 * smoothstep(-0.124, 0.11, field.y));
-	dye = mix(dye, high_color.rgb, 0.26 * ridge * lit);
-	vec3 peak = light_theme ? dye * 0.55 : mix(vec3(1.0), dye, 0.23);
-	float shine = (0.43 * major * beam + 0.24 * impact.y + 0.64 * packet + 0.48 * bead) * line + 0.6 * bead * halo;
-	vec3 color = mix(dye, peak, min(1.0, shine * resolved + 1.5 * marks));
-
-	// Color only the active wavefronts. A failed tool leaves a local red return.
-	vec3 sensitivity = vec3(0.34 * halo + 0.62 * marks, 0.34 + 1.24 * line, 1.0);
-	float hot = dot(primary.yzw, sensitivity);
-	float tail = dot(secondary.yzw, sensitivity);
-	color = mix(color, echo.w < 0.0 ? error_color.rgb : signal_color.rgb, min(tail, 1.0));
-	color = mix(color, wave.w < 0.0 ? error_color.rgb : signal_color.rgb, min(hot, 1.0));
-	if (!light_theme) {
-		color += 0.42 * min(1.0, line * impact.z + impact.w);
+	vec2 extent = map_size / pitch;
+	vec2 px = UV * extent;
+	vec2 texel = 1.0 / vec2(textureSize(field, 0));
+	// Seeds are at cell corners. Convert the interpolated distance to UI units.
+	vec2 uv = UV - 0.5 * texel;
+	float scale = (255.0 / 4.0) * extent.y * texel.y;
+	vec3 sample_field = texture(field, uv).rgb;
+	float contact = sample_field.r * scale;
+	float wall = border_distance(px, extent);
+	float d = junction(wall, contact, clamp(0.58 * min(contact, wall), 0.25, 20.0));
+	vec2 gradient = vec2(dFdx(d), dFdy(d)) * pitch;
+	float position = dot(UV, vec2(0.76, 0.24));
+	float opening = sweep.x * 1.45 - 0.22 - position;
+	float closing = sweep.y * 1.45 - 0.22 - (1.0 - position);
+	float reveal = smoothstep(-0.11, 0.018, opening) * (1.0 - smoothstep(0.02, 0.16, closing));
+	if (d >= 118.0 || reveal == 0.0) {
+		discard;
 	}
 
-	float panel = smoothstep(0.004, 0.022, visual_peak(abs(reading.rgb - paper.rgb)));
-	float opacity = (1.0 - reading.a) * (1.0 - 0.58 * panel);
-	COLOR = vec4(color, COLOR.a * opacity * min(coverage, 1.0) * relief_amount);
+	// The first trace hugs the silhouette. Successive traces spread farther apart.
+	float level = (sqrt(1.0 + max(0.0, d - 1.3) * 0.048) - 1.0) * 7.45;
+	float lane = floor(level + 0.5);
+	float outer = step(0.5, lane);
+	float across = (level - lane) * (5.6 + 0.75 * lane);
+	float slope = length(gradient);
+	float turn = smoothstep(0.14, 0.83, slope);
+	vec2 normal = gradient / max(0.47, slope);
+	vec2 centerline = px - normal * mix(d - 1.3, across, outer);
+
+	// Suppress short spans trapped between letters or tightly packed controls.
+	float bezel = 1.0 - smoothstep(-3.0, 4.0, wall - contact);
+	float detail = smoothstep(0.29, 0.86, sample_field.g) * (1.0 - smoothstep(4.0, 20.0, contact));
+	float room = textureLod(field, uv + normal * 11.0 / extent, 0.0).r * scale;
+	float space = max((1.0 - outer) * 0.81, smoothstep(9.0, 18.0, room));
+	float allowance = mix(1.0 - 0.80 * detail, 1.0, bezel) * mix(0.057, 1.0, space);
+	vec4 reading = protected_ui(SCREEN_UV);
+	float rim = native_rim(reading.rgb, SCREEN_UV, SCREEN_PIXEL_SIZE);
+
+	vec3 transit = flow(centerline, normal, lane);
+	float trail = transit.x;
+	float head = transit.y;
+	float tip = transit.z;
+	float axis = dot(px, vec2(0.94, 0.76));
+	float wave = 0.5 + 0.5 * sin(TAU * (axis / 1180.0 - 5.0 * cycle - 0.078 * level));
+	float spread = pulse_profile(fract(level / 10.0 - 8.0 * cycle + axis / 5100.0) - 0.50, 0.15);
+	float power = 0.093 + 0.33 * wave + 0.40 * spread + 1.23 * trail + 1.15 * head + 1.9 * tip;
+	float dots = smoothstep(-0.52, 0.85, sin(dot(centerline, vec2(0.72, 0.51)) - 32.0 * cycle * TAU));
+	float dash = mod(lane, 5.0) == 3.0 ? 0.14 + 0.86 * dots : 1.0;
+
+	// All impulses illuminate the current geometry, including newly typed text.
+	float front = pulse_profile(-opening, 0.10) + pulse_profile(-closing, 0.10);
+	float focus = pointer.z * bell(length((UV - pointer.xy) * extent) * 0.009);
+	float result = bell((0.46 * position + 0.0048 * d - (1.34 * tool.y - 0.15)) * 13.5);
+	float redraw = bell((d - 108.0 * (1.0 - sample_field.b)) * 0.066);
+	redraw *= smoothstep(0.0, 0.29, sample_field.b) * (1.0 - bezel);
+	float flash = 0.82 * front + 0.91 * result + 0.71 * focus + 0.85 * redraw;
+	float activity = smoothstep(0.05, 0.94, tool.x);
+	float hot = max(activity * smoothstep(0.17, 0.72, trail + head + 0.34 * spread), result);
+
+	float wire = 1.0 - smoothstep(0.081, 1.09 + 0.82 * tip, abs(across));
+	wire = mix(0.60 * bell((d - 1.72) * 1.35) + 0.78 * rim, wire, outer);
+	float glow = bell(across * 0.46) * (1.0 - smoothstep(0.28, 0.50, abs(level - lane)));
+	glow = mix(bell(d * 0.46), glow, outer);
+	float voltage = (power + flash + 0.08 * activity) * (0.62 + 0.38 * turn);
+	float core = voltage * mix(1.18, 0.95, outer) * wire * dash;
+	float halo = (voltage * 0.14 + 0.09 * head + 0.40 * tip + flash * 0.16) * glow;
+	float atmosphere = exp2(-d / 27.0) * (0.014 + 0.069 * wave + 0.042 * spread + 0.11 * flash);
+	atmosphere += 0.098 * trail * glow + 0.061 * spread;
+	float amount = (core + halo + atmosphere) * mix(0.68, 1.0, turn) * allowance + rim * (0.05 + 0.3 * voltage);
+
+	vec3 tint = mix(accent_color.rgb, high_color.rgb, smoothstep(4.0, 32.0, d) * (0.89 - 0.41 * trail));
+	tint = mix(tint, low_color.rgb, smoothstep(11.0, 71.0, d) * (0.90 - 0.27 * trail));
+	float failure = smoothstep(0.0, 0.49, tool.z);
+	vec3 event_color = mix(signal_color.rgb, error_color.rgb, failure);
+	float event_mix = max(hot, failure * (0.22 + 0.60 * smoothstep(0.22, 0.67, trail + head + 0.45 * wave)));
+	tint = mix(tint, event_color, event_mix);
+	float spark = min(1.0, 0.55 * head + 1.7 * tip + 0.52 * flash);
+	vec3 peak = light_theme ? tint * 0.72 : mix(tint, vec3(1.0), 0.97);
+	vec3 color = mix(tint, peak, spark * (0.18 + 0.82 * wire));
+	float fade = (1.0 - smoothstep(68.0, 118.0, d)) * reveal * brightness;
+	COLOR = vec4(color, COLOR.a * min(amount, 1.0) * fade * coverage(reading, SCREEN_UV));
 }

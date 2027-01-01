@@ -4,7 +4,8 @@ extends VisualEffect
 ## Full-screen post presets advance each assistant turn; failures briefly disturb the current frame.
 
 const SHADER_PATH := "res://agent/views/visuals/filter_carousel/FilterCarousel.gdshader"
-const TRANSITION_SECONDS := 0.64
+const TRANSITION_SECONDS := 1.0
+const FADE_SECONDS := 0.64
 const HOLD_SECONDS := 0.72
 const FAULT_SECONDS := 0.58
 const PLAYBACK_STRENGTH := 0.86
@@ -66,15 +67,39 @@ func on_theme_changed() -> void:
 	pass
 
 
-## A queued run reuses a visible node. Reverse a partial fade from its current
-## opacity so the next reveal never flashes at full intensity for one frame.
+func fade_in_seconds() -> float:
+	return FADE_SECONDS
+
+
+func fade_out_seconds() -> float:
+	return FADE_SECONDS
+
+
+## Use the same easing for a change of preset and a fade to or from the UI.
+static func transition_weight(t: float) -> float:
+	return smoothstep(0.0, 1.0, t)
+
+
 func set_visual_visible(should_show: bool, animated: bool) -> void:
-	if should_show and visible and pending_turn and modulate.a < 1.0 and fade_tween != null and fade_tween.is_valid():
-		fade_tween.kill()
-		fade_tween = create_tween()
-		fade_tween.tween_property(self, "modulate:a", 1.0, fade_in_seconds() * (1.0 - modulate.a))
+	# A queued run can reverse a partial fade even when it requests an instant show.
+	var resuming := should_show and visible and pending_turn and modulate.a < 1.0
+	if not animated and not resuming:
+		super.set_visual_visible(should_show, false)
 		return
-	super.set_visual_visible(should_show, animated)
+	if fade_tween != null and fade_tween.is_valid():
+		fade_tween.kill()
+	if should_show and not visible:
+		modulate.a = 0.0
+		show()
+	var target := 1.0 if should_show else 0.0
+	var duration := FADE_SECONDS * absf(target - modulate.a)
+	fade_tween = create_tween()
+	fade_tween.tween_property(self, "modulate:a", target, duration).set_custom_interpolator(transition_weight)
+	if not should_show:
+		fade_tween.tween_callback(func() -> void:
+			hide()
+			modulate.a = 1.0
+		)
 	pass
 
 
@@ -172,11 +197,13 @@ func update_feedback(delta: float) -> void:
 func _process(delta: float) -> void:
 	update_feedback(delta)
 	if next_index >= 0:
-		progress = minf(1.0, progress + delta / TRANSITION_SECONDS)
-		incoming_material.set_shader_parameter("reveal", progress)
+		# A slow frame should advance the blend only as far as the material clock.
+		progress = minf(1.0, progress + minf(delta, MAX_MOTION_STEP) / TRANSITION_SECONDS)
 		if progress >= 1.0:
 			apply_preset(next_index)
 			hold = HOLD_SECONDS
+		else:
+			incoming_material.set_shader_parameter("reveal", transition_weight(progress))
 	else:
 		hold = maxf(0.0, hold - delta)
 		if pending_turn and hold <= 0.0:

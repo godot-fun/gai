@@ -4,7 +4,7 @@ shader_type canvas_item;
 // Structure uses logical pixels, film grain uses physical pixels.
 #include "res://agent/views/visuals/VisualBlend.gdshaderinc"
 
-uniform float reveal = 1.0;
+uniform float reveal = -1.0; // Base layer inherits opacity. Incoming layer receives an eased weight.
 uniform float fault = 0.0;
 uniform float activity = 0.0;
 uniform float signal_time = 0.0;
@@ -273,9 +273,9 @@ void fragment() {
 	}
 	// The base layer already carries the inherited fade. Bake the same fade into
 	// the incoming RGB so compositing the two never applies parent opacity twice.
-	if (reveal < 1.0) {
+	if (reveal >= 0.0) {
 		amount *= COLOR.a;
-		COLOR.a = smoothstep(0.0, 1.0, reveal);
+		COLOR.a = reveal;
 	}
 	COLOR.rgb = mix(source, clamp(filtered, 0.0, 1.0), amount);
 }

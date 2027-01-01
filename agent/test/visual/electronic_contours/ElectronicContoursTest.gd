@@ -1,46 +1,34 @@
 static func visual_script_instantiates_test() -> void:
-	var effect := ElectronicContours.new()
-	assert(effect.get_script() == ElectronicContours)
+	var effect := Visuals.create(Visuals.Type.ELECTRONIC_CONTOURS)
+	assert(effect is ElectronicContours)
 	effect.free()
 	pass
 
 
-static func stream_energy_is_bounded_test() -> void:
+static func stream_is_bounded_and_empty_deltas_are_ignored_test() -> void:
 	var effect := ElectronicContours.new()
+	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.charge == 0.0)
+	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
+	var thought := effect.charge
 	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_CONTENT)
-	assert(is_equal_approx(effect.relief_energy, 0.004))
-	effect.relief_energy = 0.0
-	effect.on_message_update(1, "a".repeat(10), OpenAiClient.STREAM_KIND_CONTENT)
-	assert(is_equal_approx(effect.relief_energy, 0.017))
-	effect.relief_energy = 0.0
-	effect.on_message_update(1, "a".repeat(1000), OpenAiClient.STREAM_KIND_CONTENT)
-	assert(is_equal_approx(effect.relief_energy, 0.042))
+	assert(thought > 0.0 and effect.charge > thought)
+	effect.on_message_update(1, "a".repeat(4000), OpenAiClient.STREAM_KIND_CONTENT)
+	assert(effect.charge == 1.0)
 	effect.free()
-	pass
-
-
-static func scan_density_adapts_to_viewport_height_test() -> void:
-	assert(ElectronicContours.line_count_for_height(0.0) == 72.0)
-	assert(ElectronicContours.line_count_for_height(600.0) == 72.0)
-	assert(ElectronicContours.line_count_for_height(1080.0) == 127.0)
-	assert(ElectronicContours.line_count_for_height(1440.0) == 169.0)
-	assert(ElectronicContours.line_count_for_height(2160.0) == 254.0)
-	assert(ElectronicContours.line_count_for_height(4320.0) == 260.0)
 	pass
 
 
 static func single_character_stream_sustains_then_releases_test() -> void:
 	var effect := ElectronicContours.new()
-	effect.on_message_update(1, "", OpenAiClient.STREAM_KIND_CONTENT)
-	assert(effect.relief_energy == 0.0 and effect.stream_drive == 0.0)
 	for frame in 120:
 		if frame % 6 == 0:
 			effect.on_message_update(1, "字", OpenAiClient.STREAM_KIND_CONTENT)
-		effect.step_relief(1.0 / 60.0)
-	assert(effect.relief_amount > 0.6)
-	for frame in 180:
-		effect.step_relief(1.0 / 60.0)
-	assert(effect.relief_amount == 0.0 and effect.relief_velocity == 0.0)
+		effect.advance(1.0 / 60.0)
+	assert(effect.brightness > 0.8)
+	for frame in 240:
+		effect.advance(1.0 / 60.0)
+	assert(effect.charge == 0.0 and effect.brightness == 0.0)
 	effect.free()
 	pass
 
@@ -49,73 +37,64 @@ static func frame_rate_independent_motion_test() -> void:
 	var slow := ElectronicContours.new()
 	var fast := ElectronicContours.new()
 	for effect: ElectronicContours in [slow, fast]:
-		effect.trigger_quake(0.74)
+		effect.on_agent_start(1)
+		effect.on_tool_execution_start(1, "a", "read", {})
 	for frame in 8:
-		slow.step_relief(0.1)
+		slow.advance(0.1)
 	for frame in 96:
-		fast.step_relief(1.0 / 120.0)
-	assert(absf(slow.relief_amount - fast.relief_amount) < 0.005)
-	assert(absf(slow.raster_phase - fast.raster_phase) < 0.005)
-	assert(slow.quake.is_equal_approx(fast.quake))
+		fast.advance(1.0 / 120.0)
+	assert(absf(slow.brightness - fast.brightness) < 0.005)
+	assert(is_equal_approx(slow.phase, fast.phase))
+	assert(is_equal_approx(slow.ignition, fast.ignition))
+	assert(is_equal_approx(slow.tool_load, fast.tool_load))
 	slow.free()
 	fast.free()
 	pass
 
 
-static func tool_fronts_merge_overlap_and_retire_test() -> void:
+static func long_tools_share_current_until_the_last_session_detaches_test() -> void:
 	var effect := ElectronicContours.new()
 	effect.on_tool_execution_start(1, "a", "read", {})
-	effect.step_relief(0.05)
-	var progress := effect.quake_progress
-	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("failed"))
-	assert(effect.quake_progress == progress and effect.quake.w == -1.0)
-	assert(effect.echo == Vector4.ZERO)
-	var first := effect.quake
+	effect.on_tool_execution_start(2, "a", "read", {})
 	effect.on_tool_execution_start(2, "b", "grep", {})
-	assert(effect.echo == first and effect.quake.w > 0.0)
-	assert(Vector2(effect.quake.x, effect.quake.y).is_equal_approx(VisualEffect.tool_anchor("grep")))
-	effect.step_relief(0.1)
-	assert(effect.echo.z > first.z and effect.echo.w > first.w and effect.echo.w < 0.0)
-	for frame in 90:
-		effect.step_relief(1.0 / 60.0)
-	assert(effect.quake == Vector4.ZERO and effect.echo == Vector4.ZERO)
+	effect.on_tool_execution_end(2, "a", "read", AgentToolResult.ok("done"))
+	effect.on_session_detached(1)
+	for frame in 100:
+		effect.advance(0.1)
+	assert(effect.busy.size() == 1 and effect.busy[2].has("b"))
+	assert(effect.brightness > 0.6 and effect.tool_load > 0.9)
+	effect.on_tool_execution_end(2, "b", "grep", AgentToolResult.ok("done"))
+	assert(effect.busy.is_empty() and effect.pulse == 0.0)
+	for frame in 50:
+		effect.advance(0.1)
+	assert(effect.brightness == 0.0 and effect.pulse == 1.0)
 	effect.free()
 	pass
 
 
-func user_stop_skips_failure_wave_test() -> void:
+static func quick_batch_shares_one_pulse_and_keeps_failure_test() -> void:
+	var effect := ElectronicContours.new()
+	effect.on_tool_execution_end(1, "a", "read", AgentToolResult.error("failed"))
+	assert(effect.fault == 1.0 and effect.pulse == 0.0)
+	effect.advance(0.08)
+	var progress := effect.pulse
+	effect.on_tool_execution_end(2, "b", "grep", AgentToolResult.ok("ok"))
+	assert(effect.pulse == progress and effect.fault > 0.0)
+	for frame in 20:
+		effect.advance(0.1)
+	assert(effect.pulse == 1.0 and effect.fault == 0.0)
+	effect.free()
+	pass
+
+
+func user_stop_skips_failure_and_release_test() -> void:
 	var effect := ElectronicContours.new()
 	for marker: String in ["Stop.", "Stop..", "Stop..."]:
 		await effect.on_agent_end(1, marker)
-		assert(effect.quake_energy == 0.0 and effect.relief_energy == 0.0)
+		assert(not effect.closing and effect.fault == 0.0 and effect.pulse == 1.0)
 	await effect.on_agent_end(1, "Request failed")
-	assert(effect.quake.w < 0.0)
-	effect.free()
-	pass
-
-
-func spring_builds_and_releases_terrain_test() -> void:
-	var effect := ElectronicContours.new()
-	effect.relief_energy = 1.0
-	for _index in range(18):
-		effect.step_relief(1.0 / 60.0)
-	assert(effect.relief_amount > 0.0)
-	assert(effect.raster_phase > 0.0)
-	effect.relief_energy = 0.0
-	for _index in range(240):
-		effect.step_relief(1.0 / 60.0)
-	assert(effect.relief_amount < 0.01)
-	effect.free()
-	pass
-
-
-func quake_front_advances_test() -> void:
-	var effect := ElectronicContours.new()
-	effect.trigger_quake(0.8)
-	var start_progress := effect.quake_progress
-	effect.step_relief(1.0 / 60.0)
-	assert(effect.quake_progress > start_progress)
-	assert(effect.quake_energy < 0.8)
+	effect.advance(0.1)
+	assert(effect.closing and effect.fault > 0.0 and effect.release > 0.0)
 	effect.free()
 	pass
 
@@ -123,69 +102,183 @@ func quake_front_advances_test() -> void:
 func queued_run_keeps_phase_and_clears_fault_test() -> void:
 	var effect := ElectronicContours.new()
 	effect.set_visual_visible(true, false)
-	effect.trigger_quake(1.0, Vector2(0.25, 0.75), true)
-	effect.step_relief(0.2)
-	var phase := effect.raster_phase
-	var amount := effect.relief_amount
+	effect.on_agent_start(1)
+	await effect.on_agent_end(1, "Request failed")
+	effect.advance(0.2)
+	var phase := effect.phase
+	var amount := effect.brightness
+	var release := effect.release
 	effect.modulate.a = 0.4
 	effect.on_agent_start(2)
-	assert(effect.raster_phase == phase and is_equal_approx(effect.relief_amount, amount * 0.4))
-	assert(effect.quake == Vector4.ZERO and effect.echo == Vector4.ZERO)
+	assert(effect.phase == phase and is_equal_approx(effect.brightness, amount * 0.4))
+	assert(not effect.closing and effect.release == release and effect.fault == 0.0 and effect.pulse == 1.0)
+	effect.advance(0.04)
+	assert(effect.release > 0.0 and effect.release < release)
+	effect.advance(0.15)
+	assert(effect.release == 0.0)
 	effect.free()
 	pass
 
 
 func shader_surface_enters_tree_test() -> void:
-	var effect := ElectronicContours.new()
-	var scene_tree := Engine.get_main_loop() as SceneTree
-	await scene_tree.process_frame
-	var stage := SubViewport.new()
-	stage.size = Vector2i(1280, 720)
-	scene_tree.root.add_child(stage)
-	stage.add_child(effect)
-	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	assert(effect.relief_material != null)
-	assert(effect.relief_material.shader != null)
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1280, 720))
+	var visuals := VisualLayer.new()
+	stage.add_child(visuals)
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.ELECTRONIC_CONTOURS) as ElectronicContours
+	assert(effect.contour_material.shader != null)
 	assert(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(effect.screen_rect.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(effect.screen_rect.mouse_filter == Control.MOUSE_FILTER_IGNORE and effect.field.gui_disable_input)
 	assert(not effect.screen_rect.visible and not effect.is_processing())
+	assert(effect.field.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	effect.on_agent_start(1)
 	effect.set_visual_visible(true, false)
 	effect._process(0.1)
 	assert(effect.screen_rect.visible and effect.is_processing())
-	var phase := effect.raster_phase
-	stage.size = Vector2i(1920, 1080)
-	assert(effect.raster_phase == phase)
-	assert(effect.relief_material.get_shader_parameter("map_size") == Vector2(stage.size))
-	assert(effect.relief_material.get_shader_parameter("line_count") == 127.0)
-	assert(effect.relief_material.get_shader_parameter("paper") == Colors.app_background)
+	assert(effect.field.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	var phase := effect.phase
+	stage.size = Vector2i(3840, 2160)
+	assert(effect.phase == phase)
+	assert(effect.contour_material.get_shader_parameter("map_size") == Vector2(stage.size))
+	assert(effect.contour_material.get_shader_parameter("paper") == Colors.app_background)
+	assert(effect.field.size.x * effect.field.size.y <= effect.field.MAX_CELLS)
+	assert(absf(Vector2(effect.field.size).aspect() - Vector2(stage.size).aspect()) < 0.005)
 	for frame in 240:
 		if not effect.is_processing():
 			break
 		effect._process(1.0 / 60.0)
 	assert(not effect.screen_rect.visible and not effect.is_processing())
+	assert(effect.field.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.field.capture.render_target_update_mode == SubViewport.UPDATE_DISABLED)
 	effect.on_message_update(1, "a", OpenAiClient.STREAM_KIND_REASONING)
 	assert(effect.is_processing())
 	effect._process(0.1)
 	assert(effect.screen_rect.visible)
 	effect.hide()
-	assert(not effect.is_processing())
+	assert(not effect.is_processing() and effect.field.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+	assert(effect.field.size == Vector2i(2, 2) and effect.field.capture.size == effect.field.size)
 	stage.queue_free()
-	await scene_tree.process_frame
+	await tree.process_frame
 	pass
 
 
-## The dummy headless renderer cannot read back screen textures. Run this scene with
-## the project's GL renderer to check the actual shader, screen copy and parent alpha.
+## Move the only piece of UI without advancing time. The traces must follow on the
+## same frame, even when the content is on a sibling CanvasLayer like the preview.
+func rendered_contours_follow_current_screen_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(1100, 600))
+	var ui := CanvasLayer.new()
+	ui.layer = 0
+	stage.add_child(ui)
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	ui.add_child(paper)
+	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := ColorRect.new()
+	# Reproduce the three-level difference at the dark sidebar divider.
+	panel.color = paper.color
+	panel.color.b += (-3.0 if paper.color.b > 0.5 else 3.0) / 255.0
+	panel.position = Vector2(330, 250)
+	panel.size = Vector2(120, 100)
+	ui.add_child(panel)
+	var visuals := VisualLayer.new()
+	stage.add_child(visuals)
+	var effect := SimulateAgent.prepare_effect(visuals, Visuals.Type.ELECTRONIC_CONTOURS) as ElectronicContours
+	effect.process_mode = Node.PROCESS_MODE_DISABLED
+	effect.set_visual_visible(true, false)
+	var motion := InputEventMouseMotion.new()
+	motion.position = panel.get_global_rect().get_center()
+	stage.push_input(motion, true)
+	effect.on_message_update(1, "hello", OpenAiClient.STREAM_KIND_CONTENT)
+	effect._process(0.25)
+	await RenderingServer.frame_post_draw
+	assert(stage.gui_get_hovered_control() == panel and effect.pointer_light > 0.0)
+	var left := stage.get_texture().get_image()
+	var first_field := effect.field.get_texture().get_image()
+	var next_edge := Vector2i(Vector2(650, 300) * Vector2(first_field.get_size()) / Vector2(stage.size))
+	assert(first_field.get_pixelv(next_edge).b == 0.0)
+	panel.position.x = 650.0
+	effect.field.advance(1.0 / 60.0)
+	await RenderingServer.frame_post_draw
+	var right := stage.get_texture().get_image()
+	var moved_field := effect.field.get_texture().get_image()
+	assert(moved_field.get_pixelv(next_edge).b > 0.8)
+	# The flash fades at rest without erasing the contour or moving the phase.
+	for frame in 4:
+		effect.field.advance(0.2)
+		await RenderingServer.frame_post_draw
+	var steady := effect.field.get_texture().get_image()
+	assert(steady.get_pixelv(next_edge).b == 0.0)
+	assert(steady.get_pixelv(next_edge).r == moved_field.get_pixelv(next_edge).r)
+	panel.hide()
+	await RenderingServer.frame_post_draw
+	var empty := stage.get_texture().get_image()
+	var a := Rect2i(265, 250, 65, 100)
+	var b := Rect2i(770, 250, 65, 100)
+	assert(left.get_region(a).get_data() != empty.get_region(a).get_data())
+	assert(right.get_region(b).get_data() != empty.get_region(b).get_data())
+	assert(left.get_region(b).get_data() == empty.get_region(b).get_data())
+	assert(right.get_region(a).get_data() == empty.get_region(a).get_data())
+	assert(empty.get_pixel(550, 300) == empty.get_pixel(300, 300))
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## Sliding rows replace and reveal edges together. They should keep their lines
+## without continuously triggering the flash intended for newly added content.
+func rendered_scrolling_limits_repeated_flashes_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(400, 300))
+	var rows := Node2D.new()
+	stage.add_child(rows)
+	for i in range(-3, 8):
+		var bar := ColorRect.new()
+		bar.color = Colors.primary_text
+		bar.size = Vector2(340, 12)
+		bar.position = Vector2(30, i * 48)
+		rows.add_child(bar)
+	var effect := ElectronicContours.new()
+	stage.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	effect.process_mode = Node.PROCESS_MODE_DISABLED
+	effect.set_visual_visible(true, false)
+	effect.on_message_complete(1, OpenAiUsage.new())
+	effect._process(0.2)
+	await RenderingServer.frame_post_draw
+	var observed: Array[float] = []
+	for frame in 6:
+		rows.position.y += 16.0
+		effect.field.advance(1.0 / 60.0)
+		await RenderingServer.frame_post_draw
+		var field := effect.field.get_texture().get_image()
+		var energy := 0.0
+		var count := 0
+		for y in range(field.get_height() / 4, field.get_height() * 3 / 4):
+			energy += field.get_pixel(field.get_width() / 2, y).b
+			count += 1
+		observed.append(energy / count)
+	assert(observed.front() > 0.05 and observed.back() < observed.front() * 0.4)
+	stage.queue_free()
+	await tree.process_frame
+	pass
+
+
+## The dummy renderer cannot read back screen textures. Run this scene with
+## the project's GL renderer to check actual text coverage and inherited alpha.
 func rendered_text_and_fade_test() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
-	var stage := SubViewport.new()
-	stage.size = Vector2i(480, 270)
-	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	tree.root.add_child(stage)
+	var stage := SimulateAgent.create_visual_viewport(tree.root, Vector2i(480, 270))
 	var paper := ColorRect.new()
 	paper.color = Colors.app_background
 	stage.add_child(paper)
@@ -204,10 +297,13 @@ func rendered_text_and_fade_test() -> void:
 	await RenderingServer.frame_post_draw
 	var original := stage.get_texture().get_image()
 	effect.set_visual_visible(true, false)
-	effect.trigger_quake(1.0)
+	effect.on_message_complete(1, OpenAiUsage.new())
 	effect._process(0.25)
 	await RenderingServer.frame_post_draw
 	var active := stage.get_texture().get_image()
+	await RenderingServer.frame_post_draw
+	var still := stage.get_texture().get_image()
+	assert(active.get_data() == still.get_data())
 	effect.modulate.a = 0.0
 	await RenderingServer.frame_post_draw
 	var faded := stage.get_texture().get_image()
