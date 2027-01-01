@@ -110,14 +110,18 @@ func reuse_during_erase_and_resize_test() -> void:
 	assert(panel.history.size == view.size and panel.history.gui_disable_input)
 	panel.step_panel(EInkRefresh.PAGE_HOLD)
 	panel.on_agent_end(1, "error")
-	assert(panel.closing and panel.full_refresh.error)
+	assert(panel.closing and panel.full_refresh != null)
+	panel.step_panel(EInkRefresh.FINISH_SECONDS * 0.5)
+	var halfway := panel.presence
+	assert(is_equal_approx(halfway, 0.5))
 	panel.on_agent_start(2)
+	assert(is_equal_approx(panel.presence, halfway))
 	view.size = Vector2i(520, 980)
 	await tree.process_frame
 	await tree.process_frame
 	assert(not panel.closing and panel.presence_target == 1.0)
 	assert(panel.size == Vector2(view.size) and panel.history.size == view.size)
-	assert(panel.priming and not panel.full_refresh.error)
+	assert(panel.priming and panel.opening)
 	await panel.on_agent_end(2, "Stop..")
 	assert(panel.full_refresh == null and panel.presence_target == 0.0)
 	panel.set_visual_visible(false, false)
@@ -275,6 +279,16 @@ func make_label(view: SubViewport, text: String, pos: Vector2, color: Color) -> 
 	return label
 
 
+## A fade can only blend between the original UI and the settled paper.
+## Check strokes and blank space across the page, allowing for 8-bit blending.
+func check_paper_fade(image: Image, source: Image, paper: Image, opacity: float) -> void:
+	for y in range(8, image.get_height(), 9):
+		for x in range(8, image.get_width(), 11):
+			var expected := source.get_pixel(x, y).lerp(paper.get_pixel(x, y), opacity)
+			assert(absf(image.get_pixel(x, y).get_luminance() - expected.get_luminance()) < 0.012)
+	pass
+
+
 func check_paper_frame() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
@@ -285,24 +299,29 @@ func check_paper_frame() -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	make_label(view, "固定标题 · 12345", Vector2(36, 32), Colors.secondary_text)
 	var line := make_label(view, "墨水屏刷新   E-ink 0123", Vector2(48, 143), Colors.primary_text)
-	var panel := EInkRefresh.new()
+	var panel := SteppedPanel.new()
 	view.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await RenderingServer.frame_post_draw
 	var source := view.get_texture().get_image()
 	panel.on_agent_start(1)
 	panel.set_visual_visible(true, false)
-	panel.set_process(false)
-	await draw_frame(panel, EInkRefresh.FULL_SECONDS * 0.323)
-	var reverse := view.get_texture().get_image()
-	await draw_frame(panel, EInkRefresh.FULL_SECONDS)
+	var opening: Array[Image] = []
+	var opacity: Array[float] = []
+	for i in 20:
+		await draw_frame(panel, EInkRefresh.FULL_SECONDS / 20.0)
+		assert(i == 0 or panel.presence >= opacity[-1])
+		opening.append(view.get_texture().get_image())
+		opacity.append(panel.presence)
 	for i in 4:
 		await draw_frame(panel, EInkRefresh.SAMPLE_PERIOD)
 	var held := view.get_texture().get_image()
+	assert(source.get_data() != held.get_data())
+	for i in opening.size():
+		check_paper_fade(opening[i], source, held, opacity[i])
 	var area := Rect2i(12, 125, 320, 68)
 	var stationary := Rect2i(16, 16, 245, 61)
 	var solid := 0
-	var inverted := 0
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var sample := source.get_pixel(x, y).get_luminance()
@@ -310,9 +329,7 @@ func check_paper_frame() -> void:
 				continue
 			solid += 1
 			assert(absf(held.get_pixel(x, y).get_luminance() - held.get_pixel(15, y).get_luminance()) > 0.52)
-			if absf(sample - reverse.get_pixel(x, y).get_luminance()) > 0.42:
-				inverted += 1
-	assert(solid > 120 and inverted > solid * 0.85, str(solid, " ", inverted))
+	assert(solid > 120)
 	panel.on_message_update(1, "unchanged", OpenAiClient.STREAM_KIND_CONTENT)
 	for i in 8:
 		await draw_frame(panel, EInkRefresh.SAMPLE_PERIOD)
@@ -346,9 +363,22 @@ func check_paper_frame() -> void:
 	for i in 6:
 		await draw_frame(panel, EInkRefresh.SAMPLE_PERIOD)
 	assert(settled.get_data() == view.get_texture().get_image().get_data())
-	panel.modulate.a = 0.0
 	line.position = Vector2(48, 143)
-	await RenderingServer.frame_post_draw
+	panel.step_panel(EInkRefresh.PAGE_HOLD)
+	panel.on_message_update(1, "墨".repeat(120), OpenAiClient.STREAM_KIND_CONTENT)
+	panel.on_turn_start(1)
+	assert(panel.full_refresh != null and not panel.opening)
+	for i in 20:
+		await draw_frame(panel, EInkRefresh.FULL_SECONDS / 20.0)
+		assert(held.get_data() == view.get_texture().get_image().get_data())
+	panel.step_panel(EInkRefresh.MIN_ERASE_GAP)
+	panel.on_agent_end(1, "error")
+	assert(panel.closing)
+	for i in 21:
+		var before := panel.presence
+		await draw_frame(panel, EInkRefresh.FINISH_SECONDS / 20.0)
+		assert(panel.presence <= before)
+		check_paper_fade(view.get_texture().get_image(), source, held, panel.presence)
 	assert(source.get_data() == view.get_texture().get_image().get_data())
 	view.free()
 	pass
@@ -440,13 +470,14 @@ func rendered_stream_reverses_then_sets_each_glyph_test() -> void:
 	for theme: ThemeColor.ThemeEnum in [ThemeColor.ThemeEnum.LIGHT, ThemeColor.ThemeEnum.DARK]:
 		ThemeColor.current_theme = theme
 		ThemeColor.refresh_derived_colors()
-		await check_glyphs()
+		await check_glyphs(false)
+		await check_glyphs(true)
 	ThemeColor.current_theme = original
 	ThemeColor.refresh_derived_colors()
 	pass
 
 
-func check_glyphs() -> void:
+func check_glyphs(during_refresh: bool) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(820, 230))
@@ -463,6 +494,9 @@ func check_glyphs() -> void:
 	for i in 5:
 		await draw_frame(panel, 0.05)
 	var blank := view.get_texture().get_image()
+	if during_refresh:
+		# New glyphs can arrive while a turn is clearing its charge history.
+		panel.start_full_refresh()
 	entry.body += "墨墨"
 	panel.on_message_update(1, "墨墨", OpenAiClient.STREAM_KIND_CONTENT)
 	await draw_frame(panel, 0.04)

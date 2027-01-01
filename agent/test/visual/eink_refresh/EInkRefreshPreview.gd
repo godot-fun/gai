@@ -6,7 +6,7 @@ const SESSION := -45029
 const THOUGHT := "用图书馆的开放时间举个例子。"
 const FIRST := "新字先反白，再一点点显出墨色。"
 const SECOND := "把闭馆时间从 18:00 改到 20:00，没动的字留在原处，擦掉的备注会慢慢淡去。"
-const LAST := "整页刷新时，所有像素里的墨水粒子都会重新排列。刚才黑白互换的那一瞬间，屏幕就在清除残影。"
+const LAST := "清理残影时，纸张的底色保持不变。只有新出现的字会短暂反白，随后显出清晰的笔画。"
 const END := 762
 
 @onready var panel: EInkRefresh = $EInkRefresh

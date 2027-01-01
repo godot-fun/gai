@@ -20,7 +20,7 @@ const STUCK_SECONDS := 1.35
 class Refresh:
 	var progress := 0.0
 	var duration: float
-	var error := false
+	var start_presence: float
 
 
 var screen_rect: ColorRect
@@ -136,14 +136,15 @@ func on_agent_start(_session_id: int) -> void:
 	busy.clear()
 	closing = false
 	opening = true
-	presence = 0.0
+	# A queued reply can reuse a sheet halfway through its fade.
+	presence = presence * modulate.a if is_visible_in_tree() else 0.0
 	presence_target = 1.0
 	writing = 0.0
 	reasoning = 0.0
 	tool_time = 0.0
 	release = 0.0
 	stuck = 0.0
-	start_full_refresh(false)
+	start_full_refresh()
 	apply_shader_state()
 	pass
 
@@ -166,10 +167,11 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 		await get_tree().process_frame
 		if current_run != run_id:
 			return
-	# Short replies finish the current waveform instead of flashing twice.
+	# Short replies finish the current transition.
 	if clear_page and full_refresh == null and is_processing():
 		closing = true
-		start_full_refresh(StringUtils.is_not_blank(error_message))
+		presence_target = 0.0
+		start_full_refresh()
 	var erase := full_refresh
 	while erase != null and full_refresh == erase and is_visible_in_tree() and is_processing():
 		await get_tree().process_frame
@@ -182,7 +184,7 @@ func on_agent_end(_session_id: int, error_message: String) -> void:
 func on_turn_start(_session_id: int) -> void:
 	# Rapid tool loops share a sheet, even when multiple sessions are active.
 	if page_age >= PAGE_HOLD and ghost > 0.3 and full_refresh == null:
-		start_full_refresh(false)
+		start_full_refresh()
 	pass
 
 
@@ -211,7 +213,7 @@ func on_message_update(session_id: int, chunk: String, stream_kind: String) -> v
 func print_stream() -> void:
 	if not is_processing() or not is_visible_in_tree() or not can_process() or closing:
 		return
-	if maxf(writing, reasoning) <= 0.0 or (full_refresh != null and full_refresh.progress < 0.5):
+	if maxf(writing, reasoning) <= 0.0:
 		glyphs.pending = 0
 	if glyphs.pending > 0:
 		glyphs.observe()
@@ -251,10 +253,10 @@ func on_session_detached(session_id: int) -> void:
 	pass
 
 
-func start_full_refresh(failed: bool) -> void:
+func start_full_refresh() -> void:
 	full_refresh = Refresh.new()
 	full_refresh.duration = FINISH_SECONDS if closing else FULL_SECONDS
-	full_refresh.error = failed
+	full_refresh.start_presence = presence
 	page_age = 0.0
 	ghost = 0.0
 	reset_charge()
@@ -270,7 +272,6 @@ func _process(delta: float) -> void:
 func step_panel(delta: float) -> void:
 	page_age += delta
 	glyphs.advance(delta)
-	presence = move_toward(presence, presence_target, 10.0 * delta)
 	reasoning = maxf(0.0, reasoning - delta)
 	writing = maxf(0.0, writing - delta)
 	release = maxf(0.0, release - delta)
@@ -279,13 +280,17 @@ func step_panel(delta: float) -> void:
 		tool_time = fmod(tool_time + delta, 1.0)
 	if full_refresh != null:
 		full_refresh.progress += delta / full_refresh.duration
+		# Only fade between the original UI and the paper. A mid-turn
+		# charge reset leaves the paper at exactly the same opacity.
+		if opening or closing:
+			var weight := smoothstep(0.0, 0.5 if opening else 1.0, full_refresh.progress)
+			presence = lerpf(full_refresh.start_presence, presence_target, weight)
 		if full_refresh.progress >= 1.0:
 			full_refresh = null
 			opening = false
-			if closing:
-				presence = 0.0
-				presence_target = 0.0
-	elif not closing and presence_target > 0.0:
+	elif presence_target == 0.0:
+		presence = move_toward(presence, 0.0, delta / fade_out_seconds())
+	else:
 		sample_time += delta
 	pass
 
@@ -303,9 +308,7 @@ func apply_shader_state() -> void:
 		eink_material.set_shader_parameter("sense", not priming)
 		priming = false
 		sample_time = maxf(0.0, sample_time - interval)
-	var progress := full_refresh.progress if full_refresh != null else 1.0
-	var failed := full_refresh != null and full_refresh.error
-	eink_material.set_shader_parameter("wave", Vector4(progress, float(closing) - float(opening), float(failed), presence))
+	eink_material.set_shader_parameter("presence", presence)
 	eink_material.set_shader_parameter("drive", Vector3(reasoning / FAST_SECONDS, writing / PARTIAL_SECONDS, ghost))
 	eink_material.set_shader_parameter("tool", Vector4(float(not busy.is_empty()), tool_time, release / PARTIAL_SECONDS, stuck / STUCK_SECONDS))
 	pass

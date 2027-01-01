@@ -12,7 +12,7 @@ uniform int cell_count;
 uniform vec4 cells[24];
 uniform float ages[24];
 uniform vec4 fault : source_color;
-uniform vec4 wave;  // sweep, opening (-1) / closing (1), failed, presence
+uniform float presence;
 uniform vec3 drive; // fast updates, full grayscale writes, accumulated charge
 uniform vec4 tool;  // busy, phase, success, stuck
 
@@ -75,8 +75,7 @@ vec3 partial(vec3 base, vec3 stock, vec3 pigment, vec2 uv, float seed, vec4 read
 	return mix(base, fault.rgb, speck * tool.w * 0.44);
 }
 
-// The display keeps the UI's own antialiased strokes in every phase.
-// The local charge runs through short banks of rows, like the page drive.
+// Each glyph switches as one unit. Only successive glyphs are staggered.
 vec3 imprint(vec3 base, vec3 stock, vec3 pigment, float ink, vec2 pos, vec2 screen_uv, float seed) {
 	for (int i = 0; i < cell_count; i++) {
 		vec4 box = cells[i];
@@ -84,8 +83,7 @@ vec3 imprint(vec3 base, vec3 stock, vec3 pigment, float ink, vec2 pos, vec2 scre
 			continue;
 		}
 		vec2 q = (pos - box.xy) / (box.zw - box.xy);
-		float bank = floor(q.y * 9.0) * 0.00130;
-		float t = ages[i] - bank - (seed - 0.5) * 0.005;
+		float t = ages[i];
 		float coverage = smoothstep(0.095, 0.785, ink);
 		float size = clamp((box.w - box.y) / 32.0, 0.64, 1.7);
 		vec2 inset = min(vec2(2.75 * size), (box.zw - box.xy) * 0.48);
@@ -104,47 +102,19 @@ vec3 imprint(vec3 base, vec3 stock, vec3 pigment, float ink, vec2 pos, vec2 scre
 		vec3 paper_color = mix(base, stock, smoothstep(0.05, 0.32, ink));
 		vec3 reverse = mix(paper_color, pigment, field * strength * (1.0 - coverage));
 		vec3 latent = mix(paper_color, base, 0.055);
-		vec3 image = mix(latent, reverse, smoothstep(-0.016, 0.008, t));
+		vec3 image = mix(latent, reverse, smoothstep(-0.011, 0.013, t));
 
 		// A short binary drive fattens the edges, then the continuous
 		// coverage returns as the excess pigment falls away.
 		float edge = smoothstep(0.127, 0.46, ink + 0.41 * near_ink + (seed - 0.5) * 0.10);
 		vec3 punch = mix(paper_color, pigment, edge);
 		// Release the background before the foreground crosses it.
-		image = mix(image, paper_color, smoothstep(0.029, 0.038, t));
-		vec3 transfer = mix(base, punch, smoothstep(0.045, 0.063, t));
-		image = mix(image, transfer, smoothstep(0.034, 0.053, t));
-		return mix(image, base, smoothstep(0.095, 0.222, t));
+		image = mix(image, paper_color, smoothstep(0.034, 0.043, t));
+		vec3 transfer = mix(base, punch, smoothstep(0.050, 0.068, t));
+		image = mix(image, transfer, smoothstep(0.039, 0.058, t));
+		return mix(image, base, smoothstep(0.100, 0.227, t));
 	}
 	return base;
-}
-
-// Rows switch in banks. First pull the pigment away from the glass, drive
-// the negative, then print a high-contrast pass and let the grays settle.
-vec3 refresh(vec3 base, vec3 source, float ink, vec3 stock, vec3 pigment, float y, float seed) {
-	float bank = floor(y * extent.y / 4.0);
-	float row = bank * 4.0 / extent.y;
-	float lag = (grain(vec2(bank, 1.0)) - 0.5) * 0.0014 + (seed - 0.5) * 0.005;
-	float t = wave.x - 0.085 * row - lag;
-	float pale = smoothstep(0.0, 0.18, t);
-	if (wave.y < -0.5) {
-		base = mix(source, base, pale);
-	}
-
-	// White and black pigment reach the surface at slightly different
-	// times. A soft shoulder on the pulse keeps rows from looking cut out.
-	float timing = t - 0.009 * ink;
-	float reverse = smoothstep(0.173, 0.202, timing) * (1.0 - smoothstep(0.299, 0.337, timing));
-	float erase = pale * (1.0 - smoothstep(0.34, 0.48, t));
-	float overdrive = smoothstep(0.4, 0.48, t) * (1.0 - smoothstep(0.52, 0.77, t));
-	float bit = step(0.35 + 0.3 * seed, ink);
-	base = mix(base, stock, erase * 0.28);
-	base = mix(base, mix(stock, pigment, bit), overdrive * 0.33);
-	float inverse = 1.0 - smoothstep(-0.02, 0.98, ink);
-	vec3 negative = mix(stock, pigment, inverse * (night ? 0.577 : 0.827));
-	negative = mix(negative, fault.rgb, wave.z * 0.21 * inverse);
-	base = mix(base, negative, reverse);
-	return mix(base, source, max(0.0, wave.y) * smoothstep(0.47, 0.84, t));
 }
 
 void fragment() {
@@ -165,10 +135,8 @@ void fragment() {
 	vec2 pos = UV * extent;
 	if (cell_count > 0 && all(greaterThanEqual(pos, driven.xy)) && all(lessThan(pos, driven.zw))) {
 		base = imprint(base, stock, pigment, ink, pos, SCREEN_UV, seed);
-	} else if (wave.x < 1.0) {
-		base = refresh(base, reading.rgb, ink, stock, pigment, UV.y, seed);
 	} else if (sense) {
 		base = partial(base, stock, pigment, UV, seed, reading, SCREEN_UV);
 	}
-	COLOR = vec4(base, COLOR.a * wave.w);
+	COLOR = vec4(base, COLOR.a * presence);
 }
