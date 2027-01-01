@@ -10,6 +10,7 @@ uniform float span;
 uniform float type_size;
 uniform float direction;
 uniform vec2 extent;
+uniform vec4 focus_rect;
 uniform vec4 warp_color : source_color;
 uniform vec4 weft_color : source_color;
 uniform vec4 fault_color : source_color;
@@ -74,18 +75,18 @@ float support(vec3 delta) {
 // Compare the local slope to the surrounding paper. Suppress isolated
 // hairlines, whose near and far slopes point in opposite directions.
 float continuity(vec2 p, vec2 pixel, vec2 taps) {
-	float a = density(p - vec2(0.0, pixel.y * 2.6), 0.0);
+	float a = density(p - vec2(0.0, pixel.y * 3.25), 1.0);
 	float b = density(p - vec2(0.0, pixel.y * 1.55), 0.0);
 	float c = density(p + vec2(0.0, pixel.y * 1.55), 0.0);
-	float d = density(p + vec2(0.0, pixel.y * 2.6), 0.0);
+	float d = density(p + vec2(0.0, pixel.y * 3.25), 1.0);
 	float steps = abs(b - a) + abs(taps.x - b) + abs(taps.y - taps.x) + abs(c - taps.y) + abs(d - c);
 	return (1.0 - smoothstep(0.003, 0.049, steps - abs(d - a))) * (1.0 - smoothstep(0.105, 0.225, steps));
 }
 
-vec3 refract_ui(vec2 pos, vec2 pixel, vec2 split, float strain, float handedness, float failure) {
+vec3 refract_ui(vec2 pos, vec2 pixel, vec2 split, float strain, float depth, float failure) {
 	vec4 surface = protected_ui(pos);
 	vec3 base = resolve(pos, pixel);
-	float side = smoothstep(-0.47, 0.47, handedness);
+	float side = smoothstep(-0.36, 0.36, depth);
 	vec2 aperture = pixel * vec2(1.8, 7.9);
 	float diffuse = abs(density(pos - aperture, 3.2) - density(pos + aperture, 3.2));
 	float wash = smoothstep(0.005, 0.077, diffuse) * (1.0 - 0.84 * surface.a);
@@ -114,25 +115,38 @@ vec3 refract_ui(vec2 pos, vec2 pixel, vec2 split, float strain, float handedness
 	float outer = support(e - c) * far_weight;
 	float step_edge = support((e + c - a - b) * 0.5) * min(near_weight, far_weight);
 
-	// Opposite sides catch light in succession as the slit turns over.
-	float front = edge * (0.47 + 0.58 * side);
-	float back = outer * (0.98 - 0.54 * side);
+	// The two projections trade places in depth at successive crossings.
+	// Ease the far edge into shadow and light the one passing over it.
+	float crossing = (1.0 - smoothstep(0.25, 3.1, abs(split.y))) * smoothstep(0.14, 0.57, abs(depth));
+	float front = edge * mix(1.10, 0.45 - 0.28 * crossing, side);
+	float back = outer * mix(0.45 - 0.28 * crossing, 1.10, side);
 	float ratio = back / max(front + back, 0.05);
 	float tint = mix(side, ratio, 0.70);
 	vec3 silk = mix(warp_color.rgb, weft_color.rgb, tint);
 	silk = mix(silk, fault_color.rgb, failure);
 
 	float fibre = 0.92 * max(front, back) + 0.22 * min(front, back);
-	float glint = strain * smoothstep(0.17, 0.75, fibre);
-	vec3 polished = night ? mix(silk, vec3(0.84, 0.99, 1.0), glint * 0.50) : silk;
-	float edge_light = (fibre + 0.34 * step_edge) * (1.0 - 0.56 * surface.a) * (1.0 - ink);
-	return mix(base, polished, clamp(edge_light * strain * (night ? 1.71 : 0.54), 0.0, 1.0));
+	float glint = strain * smoothstep(0.11, 0.61, fibre) * (0.48 + 0.64 * crossing);
+	vec3 polished = night ? mix(silk, vec3(0.84, 0.99, 1.0), glint * 0.72) : silk;
+	float edge_light = (fibre * (1.0 + 0.30 * crossing) + 0.32 * step_edge) * (1.0 - 0.56 * surface.a) * (1.0 - ink);
+	return mix(base, polished, clamp(edge_light * strain * (night ? 1.69 : 0.68), 0.0, 1.0));
+}
+
+// Leave a button-sized area under the pointer pixel-exact. Fade the
+// displacement over several slits so the rest of the wave passes through.
+float freedom(vec2 point, float pitch) {
+	if (focus_rect.z == 0.0) {
+		return 1.0;
+	}
+	vec2 distance_to_target = max(max(focus_rect.xy - point, point - focus_rect.zw), vec2(0.0));
+	return smoothstep(0.0, 1.0, length(distance_to_target / (pitch * vec2(3.6, 2.7))));
 }
 
 void fragment() {
 	float sweep = direction > 0.0 ? UV.x : 1.0 - UV.x;
-	float pitch = min(46.0, min(extent.x / slice_count, extent.y * 0.095));
-	vec4 thread = strand(sweep * slice_count) * smoothstep(0.0, 1.0, COLOR.a);
+	float pitch = min(46.0, min(extent.x / span, extent.y * 0.095));
+	float gain = freedom(UV * extent, pitch) * smoothstep(0.0, 1.0, COLOR.a);
+	vec4 thread = strand(sweep * slice_count) * gain;
 	float energy = length(thread.xy);
 	float bend = (UV.y - 0.5) * 3.9;
 	vec2 twist = vec2(cos(bend), sin(bend));
@@ -141,7 +155,9 @@ void fragment() {
 	// The same phase drives a tighter twist. Its projection changes down
 	// the column so consecutive rows tuck under one another at different x.
 	float angle = (span * 1.507 - 3.0) * sweep - 0.66 * thread.x - 1.75 * bend;
-	float lift = dot(thread.xy, vec2(-sin(angle), cos(angle))) * (0.78 + 0.42 * thread.z);
+	vec2 axis = vec2(cos(angle), sin(angle));
+	float lift = dot(thread.xy, vec2(-axis.y, axis.x)) * (0.78 + 0.42 * thread.z);
+	float depth = dot(thread.xy, axis);
 	vec2 pull = vec2(0.49 * arc.x + 0.015 * lift, 0.244 * arc.y + 0.098 * lift);
 	pull.x *= direction;
 
@@ -156,6 +172,6 @@ void fragment() {
 	float strain = clamp(1.04 * energy + slope * 1.78, 0.0, 1.0);
 	vec2 split = vec2(thread.y * 0.044 * direction, 0.070 * arc.x - 0.225 * lift);
 	vec2 pos = SCREEN_UV + offset * SCREEN_PIXEL_SIZE;
-	vec3 color = refract_ui(pos, SCREEN_PIXEL_SIZE, split * pin * pitch, strain, lift, clamp(thread.w, 0.0, 1.0));
+	vec3 color = refract_ui(pos, SCREEN_PIXEL_SIZE, split * pin * pitch, strain, depth, clamp(thread.w, 0.0, 1.0));
 	COLOR = vec4(color, COLOR.a);
 }

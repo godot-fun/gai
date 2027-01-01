@@ -12,6 +12,7 @@ const MAX_SLICE_COUNT := 96.0
 const SAMPLE_RATE := 90.0
 const DELAY_TICKS := 72
 const TRANSIT_SECONDS := DELAY_TICKS / SAMPLE_RATE
+const SETTLE_SECONDS := 5.0
 const IDLE_EPSILON := 0.001
 
 var screen_rect: ColorRect
@@ -32,6 +33,7 @@ var strength := 0.0
 var impulse := 0.0
 var pressure := 0.0
 var fault := 0.0
+var sustained_time := 0.0
 var busy: Dictionary[int, Dictionary] = {}
 var closing := false
 
@@ -107,14 +109,15 @@ func on_agent_start(_session_id: int) -> void:
 		# A queued run reuses this node and cancels the previous fade.
 		closing = false
 		fault = 0.0
-		if modulate.a < 1.0:
-			# Match both the shader's displacement envelope and the layer alpha.
-			var weight := modulate.a * smoothstep(0.0, 1.0, modulate.a)
-			for index in motion.size():
-				motion[index] *= weight
-			strength *= weight
-			pressure *= weight
-			apply_shader_state()
+		# Preserve the visible motion but never carry the old error tint
+		# into the next run, even when it is still crossing the screen.
+		var weight := modulate.a * smoothstep(0.0, 1.0, modulate.a)
+		var keep := Vector4(weight, weight, weight, 0.0)
+		for index in motion.size():
+			motion[index] *= keep
+		strength *= weight
+		pressure *= weight
+		apply_shader_state()
 	pulse(0.94)
 	pass
 
@@ -219,11 +222,19 @@ func step_temporal_field(delta: float) -> void:
 	var energy_decay := (4.2 if closing else 0.64) / SAMPLE_RATE
 	for tick in ticks:
 		var target := maxf(temporal_energy, sustain)
+		# Long replies keep moving, but leave the text calmer. A discrete
+		# event brings back the full gesture without restarting the phase.
+		if target == 0.0 or impulse > 0.0:
+			sustained_time = 0.0
+		else:
+			sustained_time = minf(sustained_time + 1.0 / SAMPLE_RATE, SETTLE_SECONDS)
+		var settled := smoothstep(1.7, SETTLE_SECONDS, sustained_time)
+		target *= 1.0 - settled * (0.10 if tool else 0.42)
 		strength = lerpf(strength, target, 0.118 if closing else 0.081)
 		pressure = lerpf(pressure, impulse, 0.086)
 		impulse = move_toward(impulse, 0.0, beat_decay)
 		temporal_energy = move_toward(temporal_energy, 0.0, energy_decay)
-		var speed := 1.72 + 1.12 * strength + (0.47 if tool else 0.0)
+		var speed := 1.72 + 1.12 * strength + (0.47 if tool else 0.0) - 0.33 * settled
 		temporal_phase = fmod(temporal_phase + speed / SAMPLE_RATE, TAU)
 		fault = move_toward(fault, 0.0, 1.75 / SAMPLE_RATE)
 		head = (head + 1) % motion.size()
@@ -266,7 +277,24 @@ func apply_shader_state() -> void:
 		columns[i + 1] = Vector4(cos(turn) * amplitude, sin(turn) * amplitude, sample.z, sample.w)
 	weave_material.set_shader_parameter("columns", columns)
 	weave_material.set_shader_parameter("direction", temporal_direction)
+	weave_material.set_shader_parameter("focus_rect", pointer_bounds())
 	pass
+
+
+## Hit testing always uses the original UI. Keep the point under the mouse
+## and its button still, without flattening a whole panel-sized button.
+func pointer_bounds() -> Vector4:
+	var hovered := get_viewport().gui_get_hovered_control()
+	if hovered == null:
+		return Vector4.ZERO
+	var point := get_local_mouse_position()
+	var pad := Vector2(3.5, 1.65) * Typography.body_large
+	var bounds := Rect2(point - pad, pad * 2.0)
+	if hovered is BaseButton:
+		var to_local := get_global_transform_with_canvas().affine_inverse() * hovered.get_global_transform_with_canvas()
+		var button := to_local * Rect2(Vector2.ZERO, hovered.size)
+		bounds = bounds.merge(button).intersection(Rect2(point - pad * 2.0, pad * 4.0))
+	return Vector4(bounds.position.x, bounds.position.y, bounds.end.x, bounds.end.y)
 
 
 func reset_temporal_field() -> void:
@@ -282,6 +310,7 @@ func reset_temporal_field() -> void:
 	head = 0
 	live_ticks = 0
 	fraction = 0.0
+	sustained_time = 0.0
 	motion.fill(Vector4.ZERO)
 	columns.fill(Vector4.ZERO)
 	update_processing()

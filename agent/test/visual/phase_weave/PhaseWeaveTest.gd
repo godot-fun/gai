@@ -104,6 +104,27 @@ func short_stream_sustains_motion_and_reverses_only_after_the_tail_test() -> voi
 	pass
 
 
+func long_reply_settles_and_completion_restores_the_beat_test() -> void:
+	var effect := PhaseWeave.new()
+	effect.on_agent_start(1)
+	var opening := 0.0
+	for word in 80:
+		effect.on_message_update(1, "字", OpenAiClient.STREAM_KIND_CONTENT)
+		advance(effect, 6)
+		if word == 14:
+			opening = effect.strength
+	var held := effect.strength
+	assert(held > 0.28 and held < opening * 0.7)
+	var phase := effect.temporal_phase
+	effect.on_message_complete(1, null)
+	assert(effect.temporal_phase == phase)
+	advance(effect, 15)
+	assert(effect.strength > opening)
+	assert(effect.delayed_motion(0.0).z > 0.2 and effect.delayed_motion(1.0).z < 0.01)
+	effect.free()
+	pass
+
+
 func long_tools_are_scoped_to_their_session_test() -> void:
 	var effect := PhaseWeave.new()
 	effect.on_tool_execution_start(1, "same", "read", {})
@@ -178,16 +199,78 @@ func queued_run_survives_previous_completion_test() -> void:
 	effect.on_agent_start(-1)
 	effect.set_visual_visible(true, false)
 	advance(effect, 36)
-	layer.on_session_stop(-1, "")
+	layer.on_session_stop(-1, "Request failed")
+	advance(effect, 12)
 	assert(layer.finishing and effect.closing)
 	var phase := effect.temporal_phase
+	var previous := effect.delayed_motion(0.1)
+	assert(previous.w > 0.0)
 	layer.on_agent_start(-2)
 	assert(layer.current_effect == effect and not layer.finishing and not effect.closing)
-	assert(effect.temporal_phase == phase)
+	assert(effect.temporal_phase == phase and effect.fault == 0.0)
+	previous.w = 0.0
+	assert(effect.delayed_motion(0.1).is_equal_approx(previous))
+	for sample in effect.motion:
+		assert(sample.w == 0.0)
 	await tree.create_timer(PhaseWeave.TRANSIT_SECONDS + 0.5).timeout
 	assert(effect.visible and effect.is_processing() and effect.modulate.a == 1.0)
 	layer.on_session_stop(-2, "Stop.")
 	assert(not effect.is_processing() and not effect.screen_rect.visible)
+	view.free()
+	pass
+
+
+## Even a corner click should hit a visually stationary button. Keep the
+## rest of the frame moving, and let the underlying GUI receive the click.
+func hovered_button_stays_in_place_during_refraction_test() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var view := SimulateAgent.create_visual_viewport(tree.root, Vector2i(960, 540))
+	var paper := ColorRect.new()
+	paper.color = Colors.app_background
+	paper.size = view.size
+	view.add_child(paper)
+	var band := ColorRect.new()
+	band.color = Colors.surface_container
+	band.position.y = 262.0
+	band.size = Vector2(view.size.x, 48.0)
+	view.add_child(band)
+	var button := Button.new()
+	button.text = "OK"
+	button.position = Vector2(270.0, 246.0)
+	button.size = Vector2(68.0, 34.0)
+	button.toggle_mode = true
+	view.add_child(button)
+	var effect := PhaseWeave.new()
+	view.add_child(effect)
+	effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mouse := InputEventMouseMotion.new()
+	mouse.position = button.position + Vector2.ONE
+	view.notify_mouse_entered()
+	view.push_input(mouse, true)
+	await RenderingServer.frame_post_draw
+	var original := view.get_texture().get_image()
+	var region := Rect2i(button.get_rect())
+	effect.on_agent_start(1)
+	effect.set_visual_visible(true, false)
+	advance(effect, 48)
+	effect.apply_shader_state()
+	effect.set_process(false)
+	await RenderingServer.frame_post_draw
+	var active := view.get_texture().get_image()
+	assert(active.get_data() != original.get_data())
+	assert(active.get_region(region).get_data() == original.get_region(region).get_data())
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = mouse.position
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		view.push_input(event, true)
+	assert(button.button_pressed)
+	view.notify_mouse_exited()
+	assert(effect.pointer_bounds() == Vector4.ZERO)
 	view.free()
 	pass
 
