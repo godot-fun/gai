@@ -5,9 +5,9 @@ import { geoipDeps, getMmdbPath } from "camoufox/dist/geolocation.js";
 import { Defuddle, type DefuddleResponse } from "defuddle/node";
 import type { BrowserContext, Page } from "playwright-core";
 
-import { config, NAVIGATION_TIMEOUT_MS } from "../../config";
-import { HttpError, HttpStatus } from "../../http";
-import { isTimeoutError } from "../../utils";
+import { config, NAVIGATION_TIMEOUT_MS } from "../config";
+import { HttpError, HttpStatus } from "../http";
+import { isTimeoutError } from "../utils";
 import { controllerReady, windowsLaunchOptions } from "./window-controller";
 
 /** How long a page handed out here may keep loading before the caller reads it anyway. */
@@ -61,12 +61,14 @@ export class BrowserWindowPool {
   async acquire(): Promise<Page> {
     // Prefer a window already being reset over flashing a new one.
     if (!this.idle.length) await this.returning;
-    while (true) {
+    while (this.idle.length) {
       const page = this.idle.pop();
-      if (!page) return this.context.newPage();
+      if (!page || page.isClosed()) continue;
       // Leave a window alone if the user navigated it while the toolbar was showing it.
-      if (!page.isClosed() && (page.url() === "about:blank" || page.url() === "about:newtab")) return page;
+      const url = page.url();
+      if (url === "about:blank" || url === "about:newtab") return page;
     }
+    return this.context.newPage();
   }
 
   release(page: Page): Promise<void> {
@@ -79,14 +81,12 @@ export class BrowserWindowPool {
     if (page.isClosed() || this.context.isClosed()) return;
     const controller = new AbortController();
     try {
-      const [fresh] = await Promise.all([
-        this.context.waitForEvent("page", {
-          predicate: (candidate) => candidate.url() === "about:newtab",
-          timeout: PAGE_SETTLE_TIMEOUT_MS,
-          signal: controller.signal,
-        }),
-        page.close(),
-      ]);
+      const replacement = this.context.waitForEvent("page", {
+        predicate: candidate => candidate.url() === "about:newtab",
+        timeout: PAGE_SETTLE_TIMEOUT_MS,
+        signal: controller.signal,
+      });
+      const [fresh] = await Promise.all([replacement, page.close()]);
       this.idle.push(fresh);
     } catch (error) {
       // A manually closed window or a tab with siblings has no replacement.
@@ -133,8 +133,7 @@ export class BrowserService {
   async close(): Promise<void> {
     if (this.launching !== null) await this.launching.catch(() => undefined);
     const context = this.context;
-    this.context = null;
-    this.windows = null;
+    this.resetContext();
     if (context === null) return;
     try {
       await context.close();
@@ -143,11 +142,18 @@ export class BrowserService {
     }
   }
 
-  private async getContext(): Promise<BrowserContext> {
-    if (this.context !== null && !this.context.isClosed()) return this.context;
-    // A context whose browser died answers isClosed() before its close event arrives.
+  private resetContext(): void {
     this.context = null;
     this.windows = null;
+    this.internalWindowControl = false;
+  }
+
+  private async getContext(): Promise<BrowserContext> {
+    if (this.context) {
+      if (!this.context.isClosed()) return this.context;
+      // The browser may have exited before its close event reaches us.
+      this.resetContext();
+    }
     // Concurrent callers share one launch, and a failed launch is forgotten so the next one retries.
     if (this.launching) return this.launching;
     this.launching = this.launch();
@@ -167,10 +173,7 @@ export class BrowserService {
       context.on("close", () => {
         // Our own close() has already forgotten the context, so only an unexpected exit relaunches.
         if (this.context !== context) return;
-        this.context = null;
-        this.windows = null;
-        // Closing the last Camoufox window ends the browser process; reopen it right away so the
-        // next request finds a working browser instead of waiting for a server restart.
+        this.resetContext();
         void this.start().catch(error => console.error("Camoufox relaunch failed", error));
       });
       this.context = context;

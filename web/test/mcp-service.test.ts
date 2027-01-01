@@ -2,43 +2,31 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { Client } from "@modelcontextprotocol/client";
+import { McpService } from "../src/mcp";
 
-test("McpService accepts an empty server configuration", async () => {
+async function createService(t: TestContext, servers: object) {
   const directory = await mkdtemp(join(tmpdir(), "gai-mcp-"));
-  const configPath = join(directory, "mcp.json");
-  const previousPath = process.env.MCP_CONFIG_PATH;
-  try {
-    await writeFile(configPath, JSON.stringify({ servers: {} }));
-    // config snapshots the environment on import, so the path must be set before loading the service.
-    process.env.MCP_CONFIG_PATH = configPath;
-    const { McpService } = await import("../src/services/mcp-service");
-    const service = new McpService();
-    assert.deepEqual(await service.listTools(), []);
-    await service.close();
-  } finally {
-    if (previousPath === undefined) delete process.env.MCP_CONFIG_PATH;
-    else process.env.MCP_CONFIG_PATH = previousPath;
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test("a failed tool listing closes the connected client and allows a retry", async (t) => {
-  const { config } = await import("../src/config");
-  const { Client } = await import("@modelcontextprotocol/client");
-  const { McpService } = await import("../src/services/mcp-service");
-  const directory = await mkdtemp(join(tmpdir(), "gai-mcp-retry-"));
-  const original = config.mcpConfigPath;
-  const service = new McpService();
+  const file = join(directory, "mcp.json");
+  const service = new McpService(file);
   t.after(async () => {
-    config.mcpConfigPath = original;
     await service.close();
     await rm(directory, { recursive: true, force: true });
   });
+  await writeFile(file, JSON.stringify({ servers }));
+  return service;
+}
 
-  config.mcpConfigPath = join(directory, "mcp.json");
-  const local = { transport: "http", url: "http://127.0.0.1/" };
-  await writeFile(config.mcpConfigPath, JSON.stringify({ servers: { local } }));
+const local = { transport: "http", url: "http://127.0.0.1/" };
+
+test("McpService accepts an empty server configuration", async (t) => {
+  const service = await createService(t, {});
+  assert.deepEqual(await service.listTools(), []);
+});
+
+test("a failed tool listing closes the connected client and allows a retry", async (t) => {
+  const service = await createService(t, { local });
   const connect = t.mock.method(Client.prototype, "connect", async () => {});
   const close = t.mock.method(Client.prototype, "close", async () => {});
   const list = t.mock.method(Client.prototype, "listTools", async () => ({ tools: [] }));
@@ -48,4 +36,21 @@ test("a failed tool listing closes the connected client and allows a retry", asy
   assert.equal(close.mock.callCount(), 1);
   assert.deepEqual(await service.listTools(), []);
   assert.equal(connect.mock.callCount(), 2);
+});
+
+test("concurrent requests share one tool list until the service is closed", async (t) => {
+  const service = await createService(t, { local });
+  const tool = { name: "get.item", inputSchema: { type: "object" } };
+  t.mock.method(Client.prototype, "connect", async () => {});
+  t.mock.method(Client.prototype, "close", async () => {});
+  const list = t.mock.method(Client.prototype, "listTools", async () => ({ tools: [tool] }));
+  t.mock.method(Client.prototype, "callTool", async () => ({ content: [] }));
+
+  const [tools] = await Promise.all([service.listTools(), service.callTool("local", tool.name, {})]);
+  assert.equal(tools[0].qualifiedName, "mcp__local__get_item");
+  assert.deepEqual(await service.listTools(), tools);
+  assert.equal(list.mock.callCount(), 1);
+  await service.close();
+  await service.listTools();
+  assert.equal(list.mock.callCount(), 2);
 });

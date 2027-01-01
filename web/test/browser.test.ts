@@ -4,16 +4,16 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import type { BrowserResult } from "../src/services/browser/browser-types";
-import { baseUrl, client } from "./server-client";
+import type { BrowserResult } from "../src/browser/types";
+import { client } from "./server-client";
 
 async function openExample(t: TestContext, sessionId: number): Promise<BrowserResult> {
-  t.after(async () => { await client.post(`${baseUrl}/browser/close`, { sessionId }); });
+  t.after(async () => { await client.post("/browser/close", { sessionId }); });
   return execute([{ action: "open", url: "https://example.com/" }], sessionId);
 }
 
 async function execute(actions: unknown[], sessionId: number, screenshotPath?: string): Promise<BrowserResult> {
-  const response = await client.post<BrowserResult>(`${baseUrl}/browser/execute`, { sessionId, actions, screenshotPath });
+  const response = await client.post<BrowserResult>("/browser/execute", { sessionId, actions, screenshotPath });
   assert.equal(response.status, 200);
   return response.data;
 }
@@ -29,7 +29,7 @@ async function openFixture(t: TestContext, sessionId: number, html: string, onRe
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.close(); });
-  t.after(async () => { await client.post(`${baseUrl}/browser/close`, { sessionId }); });
+  t.after(async () => { await client.post("/browser/close", { sessionId }); });
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const url = `http://127.0.0.1:${address.port}/`;
@@ -63,7 +63,7 @@ test("integer sessionId isolates browser pages and rejects strings", async (t) =
   assert.equal(firstObserved.ok, true);
   assert.equal(secondObserved.ok, true);
 
-  const integerRejected = await client.post(`${baseUrl}/browser/execute`, { actions: [{ action: "open", url: "https://example.com/" }], sessionId: "browser-test-string" }, { validateStatus: () => true });
+  const integerRejected = await client.post("/browser/execute", { actions: [{ action: "open", url: "https://example.com/" }], sessionId: "browser-test-string" }, { validateStatus: () => true });
   assert.equal(integerRejected.status, 400);
 });
 
@@ -134,14 +134,14 @@ test("malformed batches are rejected before even creating a session", async () =
     [], [open, { action: "press" }], [open, { action: "elements" }, { action: "back" }],
     [open, { action: "screenshot" }], [open, { action: "open", url: "file:///test.html" }],
   ]) {
-    const response = await client.post(`${baseUrl}/browser/execute`, { sessionId: 7, actions }, { validateStatus: () => true });
+    const response = await client.post("/browser/execute", { sessionId: 7, actions }, { validateStatus: () => true });
     assert.equal(response.status, 400);
     assert.equal(response.data.error.code, "INVALID_REQUEST");
   }
-  const unknownAction = await client.post(`${baseUrl}/browser/execute`, { sessionId: 7, actions: [open, { action: "eval" }] }, { validateStatus: () => true });
+  const unknownAction = await client.post("/browser/execute", { sessionId: 7, actions: [open, { action: "eval" }] }, { validateStatus: () => true });
   assert.equal(unknownAction.status, 400);
   assert.equal(unknownAction.data.error.code, "INVALID_ACTION");
-  const noPage = await client.post(`${baseUrl}/browser/execute`, { sessionId: 7, actions: [{ action: "elements" }] }, { validateStatus: () => true });
+  const noPage = await client.post("/browser/execute", { sessionId: 7, actions: [{ action: "elements" }] }, { validateStatus: () => true });
   assert.equal(noPage.status, 400);
   assert.equal(noPage.data.error.code, "BROWSER_SESSION_NOT_FOUND");
   assert.match(noPage.data.error.message, /start.*open/i);
@@ -155,7 +155,7 @@ test("an invalid later action or preview path cannot trigger an earlier click", 
     { actions: [click, { action: "type", selector: "input", text: 42 }] },
     { actions: [click], screenshotPath: "relative.png" },
   ]) {
-    const response = await client.post(`${baseUrl}/browser/execute`, { sessionId: 81, ...body }, { validateStatus: () => true });
+    const response = await client.post("/browser/execute", { sessionId: 81, ...body }, { validateStatus: () => true });
     assert.equal(response.status, 400);
     const check = await execute([{ action: "elements" }], 81);
     assert.equal(check.title, "Idle");
@@ -298,7 +298,7 @@ test("disconnecting during a click prevents the remaining actions from running",
     if (url === "/clicked") controller.abort();
   });
   const actions = [{ action: "click", selector: "button" }, { action: "type", selector: "input", text: "skip" }];
-  await assert.rejects(client.post(`${baseUrl}/browser/execute`, { sessionId: 86, actions, screenshotPath: screenshot },
+  await assert.rejects(client.post("/browser/execute", { sessionId: 86, actions, screenshotPath: screenshot },
     { signal: controller.signal }), { code: "ERR_CANCELED" });
   // This observation queues behind the cancelled call, so no arbitrary sleep is necessary.
   const result = await execute([{ action: "elements" }], 86);
@@ -309,11 +309,11 @@ test("disconnecting during a click prevents the remaining actions from running",
 test("action validates fields belonging to each action", async (t) => {
   const screenshotPath = path.join(os.tmpdir(), `gai-browser-${Date.now()}.png`);
   await openExample(t, 8);
-  const ignored = await client.post(`${baseUrl}/browser/execute`, { sessionId: 8, actions: [{ action: "click", ref: "e999", direction: "left" }], screenshotPath }, { validateStatus: () => true });
+  const ignored = await client.post("/browser/execute", { sessionId: 8, actions: [{ action: "click", ref: "e999", direction: "left" }], screenshotPath }, { validateStatus: () => true });
   assert.equal(ignored.status, 200);
   assert.equal(ignored.data.error.includes("direction"), false);
 
-  const rejected = await client.post(`${baseUrl}/browser/execute`, { sessionId: 8, actions: [{ action: "scroll", direction: "left" }], screenshotPath }, { validateStatus: () => true });
+  const rejected = await client.post("/browser/execute", { sessionId: 8, actions: [{ action: "scroll", direction: "left" }], screenshotPath }, { validateStatus: () => true });
   assert.equal(rejected.status, 400);
   assert.ok(rejected.data.error.message.includes("direction"));
   await rm(screenshotPath, { force: true });
@@ -394,7 +394,7 @@ test("drag requires both a source and a drop target before touching the page", a
   const screenshotPath = path.join(os.tmpdir(), "drag.png");
   for (const step of [{ toRef: "e2" }, { ref: "e1" }, { selector: "#card", toSelector: " " }]) {
     const body = { sessionId: 93, actions: [{ action: "drag", ...step }], screenshotPath };
-    const response = await client.post(`${baseUrl}/browser/execute`, body, { validateStatus: () => true });
+    const response = await client.post("/browser/execute", body, { validateStatus: () => true });
     assert.equal(response.status, 400);
     assert.equal(response.data.error.code, "INVALID_REQUEST");
   }
@@ -427,7 +427,7 @@ test("upload rejects invalid files before opening the page", async () => {
   for (const files of [[], "file", [123], ["relative.txt"]]) {
     const actions = [{ action: "upload", ref: "e1", files }];
     const screenshotPath = path.join(os.tmpdir(), "upload.png");
-    const response = await client.post(`${baseUrl}/browser/execute`, { sessionId: 91, actions, screenshotPath }, { validateStatus: () => true });
+    const response = await client.post("/browser/execute", { sessionId: 91, actions, screenshotPath }, { validateStatus: () => true });
     assert.equal(response.status, 400);
     assert.match(JSON.stringify(response.data), /files/);
   }

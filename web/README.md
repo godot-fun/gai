@@ -32,9 +32,9 @@ esbuild through `tsx`, and `verbatimModuleSyntax` makes TypeScript reject ambigu
 - [server.ts](src/server.ts) starts the browser and HTTP listener.
 - [api.ts](src/api.ts) lists the routes, validates endpoint arguments and handles shutdown.
   [http.ts](src/http.ts) contains shared JSON, validation and error helpers.
-- [services/browser](src/services/browser/) handles browser sessions, page actions, screenshots and search.
-- [services/video](src/services/video/) handles download jobs, site-specific parsing and file transfers.
-- [mcp-service.ts](src/services/mcp-service.ts) manages MCP connections and tool calls.
+- [browser](src/browser/) handles browser sessions, page actions, screenshots and search.
+- [video](src/video/) handles download jobs, site-specific parsing and file transfers.
+- [mcp.ts](src/mcp.ts) manages MCP connections and tool calls.
 
 ## Video downloads
 
@@ -95,7 +95,7 @@ the browser or changing sessions. Camoufox still uses GeoIP for timezone and loc
 not use Windows location or open the system Location settings page.
 
 The server prepares a versioned runtime in `.cache/camoufox`, using hard links where available.
-It appends the bundled `src/services/browser/window-controller.cfg` only to the private copy of
+It appends the bundled `src/browser/window-controller.cfg` only to the private copy of
 `camoufox.cfg`. Ship both the TypeScript source and the controller file. The controller masks
 new windows synchronously before their first paint and checks `.cache/browser-<node-pid>.visible`
 every 80 ms for toolbar changes. Windows launches start hidden by default. Set

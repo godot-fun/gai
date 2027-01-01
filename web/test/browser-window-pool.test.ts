@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { BrowserContext } from "playwright-core";
-import { BrowserWindowPool } from "../src/services/browser/browser-service";
+import { BrowserWindowPool } from "../src/browser/service";
 
 function createPool() {
   const events = new EventEmitter();

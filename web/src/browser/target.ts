@@ -1,7 +1,7 @@
 import type { Locator } from "playwright-core";
-import { optionalString, type JsonObject } from "../../http";
-import { trimOrEmpty } from "../../utils";
-import type { ActionContext } from "./browser-types";
+import { optionalString, type JsonObject } from "../http";
+import { trimOrEmpty } from "../utils";
+import type { ActionContext } from "./types";
 
 interface TargetInfo {
   name: string;
@@ -56,9 +56,9 @@ function describeTarget(element: Element, click: boolean): TargetInfo {
   function expectsPopup(): boolean {
     if (!click) return false;
     if (document.scripts.length > 0) return true;
-    const target = element.closest("[formtarget]")?.getAttribute("formtarget")
-      ?? element.closest("a[target],area[target],form[target]")?.getAttribute("target")
-      ?? document.querySelector("base[target]")?.getAttribute("target");
+    let target = element.closest("[formtarget]")?.getAttribute("formtarget");
+    if (target == null) target = element.closest("a[target],area[target],form[target]")?.getAttribute("target");
+    if (target == null) target = document.querySelector("base[target]")?.getAttribute("target");
     if (target && !/^_(self|parent|top)$/i.test(target)) return true;
     const handler = element.closest("[onclick]")?.getAttribute("onclick") ?? "";
     return /\b(open|setTimeout|setInterval)\b/.test(handler);
@@ -72,7 +72,9 @@ function describeTarget(element: Element, click: boolean): TargetInfo {
 
     // A wrapping label can contain both a caption and a live field.
     if (!(node instanceof HTMLLabelElement)) return "";
-    return Array.from(node.childNodes, text).join(" ").trim();
+    const parts: string[] = [];
+    for (const child of node.childNodes) parts.push(text(child));
+    return parts.join(" ").trim();
   }
 
   function readLabel(): string {

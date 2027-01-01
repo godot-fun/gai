@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright-core";
-import { HttpError, HttpStatus } from "../../http";
-import { isTimeoutError, parseHttpUrl, raceTimeout } from "../../utils";
-import { browserService } from "../browser/browser-service";
+import { HttpError, HttpStatus } from "../http";
+import { isTimeoutError, parseHttpUrl, raceTimeout } from "../utils";
+import { browserService } from "../browser/service";
 import { BilibiliDownloader } from "./bilibili-downloader";
-import { saveVideo, validateOutputDir } from "./video-file";
-import { VideoError, type VideoDownloader, type VideoInfo, type VideoTask } from "./video-types";
+import { saveVideo, validateOutputDir } from "./file";
+import { VideoError, type VideoDownloader, type VideoInfo, type VideoTask } from "./types";
 
 const MAX_ACTIVE = 2;
 const MAX_QUEUED = 32;
@@ -87,16 +87,13 @@ export class VideoService {
       signal.throwIfAborted();
       const parsing = job.downloader.resolve(page, job.url, signal);
       const info = await raceTimeout(parsing, PARSE_TIMEOUT_MS, signal);
-      if (!info) throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
-      return info;
+      if (info) return info;
     } catch (error) {
-      if (isTimeoutError(error)) {
-        throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
-      }
-      throw error;
+      if (!isTimeoutError(error)) throw error;
     } finally {
       controller.abort();
     }
+    throw new VideoError("VIDEO_PARSE_TIMEOUT", "Video page took too long to load.");
   }
 
   private async run(job: Job): Promise<void> {
@@ -112,10 +109,10 @@ export class VideoService {
       const file = await saveVideo(info, downloader, outputDir, task, signal);
       task.videoPath = file.videoPath;
       task.audioPath = file.audioPath;
-      task.duration = file.duration;
+      task.duration = info.duration;
       task.progress = 100;
       task.status = "completed";
-    } catch (error: unknown) {
+    } catch (error) {
       failTask(task, error);
     } finally {
       // Keep playback running until all requested tracks have finished or been cancelled.

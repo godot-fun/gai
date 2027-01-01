@@ -4,13 +4,13 @@ import {
   HttpError, HttpStatus, optionalString, readJsonBody, requireInteger, requireObject, requireString,
   sendError, sendJson, type JsonObject,
 } from "./http";
-import { readActions } from "./services/browser/browser-actions";
-import { browserService, navigatePage, pageFailure } from "./services/browser/browser-service";
-import { browserSessionManager } from "./services/browser/browser-session";
-import { captureScreenshot, readScreenshotOptions } from "./services/browser/screenshot-service";
-import { searchWeb } from "./services/browser/search";
-import { mcpService } from "./services/mcp-service";
-import { videoService } from "./services/video/video-service";
+import { readActions } from "./browser/actions";
+import { browserService, navigatePage, pageFailure } from "./browser/service";
+import { browserSessionManager } from "./browser/session";
+import { captureScreenshot, readScreenshotOptions } from "./browser/screenshot-service";
+import { searchWeb } from "./browser/search";
+import { mcpService } from "./mcp";
+import { videoService } from "./video/service";
 import { errorMessage, parseHttpUrl, raceTimeout } from "./utils";
 
 const startedAt = Date.now();
@@ -39,8 +39,7 @@ export const endpoints = Object.keys(routes);
 export function createApiServer(): Server {
   const server = createServer(async (request, response) => {
     response.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      if (response.headersSent) response.destroy();
-      else sendError(response, new HttpError(HttpStatus.GATEWAY_TIMEOUT, "REQUEST_TIMEOUT", "Request timed out"));
+      sendError(response, new HttpError(HttpStatus.GATEWAY_TIMEOUT, "REQUEST_TIMEOUT", "Request timed out"));
     });
 
     try {
@@ -52,10 +51,9 @@ export function createApiServer(): Server {
       const body = route.requiresBody ? await readJsonBody(request) : {};
       if (response.destroyed || response.headersSent) return;
       const result = await route.handle(body, response, server);
-      if (!response.destroyed && !response.headersSent) sendJson(response, route.status ?? HttpStatus.OK, result);
+      sendJson(response, route.status ?? HttpStatus.OK, result);
     } catch (error) {
-      if (!response.headersSent) sendError(response, error);
-      else response.destroy(error instanceof Error ? error : undefined);
+      sendError(response, error);
     }
   });
   return server;

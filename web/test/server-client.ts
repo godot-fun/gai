@@ -4,11 +4,11 @@ import type { TestContext } from "node:test";
 import axios from "axios";
 import { config } from "../src/config";
 
-/** Base URL of the local server; the API tests expect it to be running already (see README). */
-export const baseUrl = `http://${config.host}:${config.port}`;
-
-/** The environment may export HTTP_PROXY for the browser; the local server must be reached directly. */
-export const client = axios.create({ proxy: false });
+/** Bypass the browser proxy when testing the running server. */
+export const client = axios.create({
+  baseURL: `http://${config.host}:${config.port}`,
+  proxy: false,
+});
 
 /** Local API tests use an isolated port and do not launch a browser. */
 export async function startApi(t: TestContext) {

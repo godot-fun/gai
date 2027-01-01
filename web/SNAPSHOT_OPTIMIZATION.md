@@ -13,13 +13,13 @@
 <a id="pipeline"></a>
 ## 1. 当前流水线
 
-[snapshot.ts](src/services/browser/snapshot.ts) 负责采集快照，[aria.ts](src/services/browser/aria.ts) 负责处理可访问性树。
+[snapshot.ts](src/browser/snapshot.ts) 负责采集和处理快照。原始文本只解析一次。
 
-1. `page.locator("body").ariaSnapshot({ mode: "ai", timeout })` —— Playwright 在页面内构建可访问性树、为节点分配 `[ref=e12]` / `[ref=f1e2]`，iframe 内容内联。空快照重试一次（文档可能还在解析）。
-2. `pruneSnapshot` —— 只保留可交互角色（link / button / textbox / checkbox / combobox / option / menuitem* / tab / switch / slider / spinbutton / summary / treeitem 等）和承载它们的结构容器（navigation / main / banner / contentinfo / complementary / form / dialog / region / search / menu / menubar / tablist / toolbar / tree / grid / iframe）；带 `[cursor=pointer]` 标记的节点即使角色是 `paragraph` / `generic` 也保留（页面把点击处理绑在普通 `div`/`p` 上，例如模态框的 Close，见 [已知行为](#notes)）；其余 `heading` / `paragraph` / `text` / `generic` 丢弃并把子孙上提；没有可交互子孙的 landmark 整段丢弃。保留节点自己的 `/url`、`/placeholder` 属性和 `: value`。
-3. `shortenUrls(text, page.url())` —— 同源链接打印成路径（`/url: /next?x=1`），跨域保留主机名。这是手写版 Playwright 1.66 行为（见第 2 节）。原值若是 JSON 引号仍保持引号。
-4. `maskPasswords` —— 对带值的 `textbox` 用 `aria-ref=` 回查字段类型。密码框和回查失败的字段都把值换成 `••••`。
-5. `truncateSnapshot` —— 24k 字符（`MAX_SNAPSHOT_CHARS`）按行截断并加提示后缀。
+1. `takeSnapshot` 调用 Playwright 的 `ariaSnapshot({ mode: "ai" })` 获取带有元素引用的快照，结果为空时重试一次。
+2. `parseSnapshot` 按缩进构建可访问性树，同时记录带值的文本框引用和对应的脱敏文本。节点名称中的引号、冒号和方括号不会影响字段识别。
+3. `passwordRefs` 用 `aria-ref=` 回查字段类型。密码框和回查失败的字段都需要脱敏。
+4. `printSnapshot` 遍历树，保留交互节点、可点击节点和包含这些节点的结构容器。输出时将敏感值替换为 `••••`，并用 `shortenUrl` 将同源链接缩短为路径，保留原有引号和跨域链接。
+5. `truncateSnapshot` 按行截断超过 24,000 字符的结果并加上提示后缀。
 
 `markdown`（Defuddle 抽正文）保留，正文阅读用它；`elements` 只管可操作面。空结果提示：`(page has no interactive elements; use the markdown action to read its text)`。
 
@@ -56,10 +56,10 @@
 
 1. 先升 Camoufox：`npm view camoufox peerDependencies`、`npm view camoucat peerDependencies`，确认上限已经放开到 `>=1.66`（或不再声明 peer 上限）。
 2. 升 `playwright-core` 到 `1.66+`（`--save-exact`），跑 `web/test/browser.test.ts` 全套真实浏览器用例 —— 它们是判断 Juggler 兼容的唯一有效手段，单测和 typecheck 看不出来。
-3. 删掉 `aria.ts` 的 `shortenUrls` 及其用例，改用上游输出的相对 `/url`（断言改成 `/url: /next` 形式；注意 Playwright 1.66 起 iframe 节点会多出 `/baseURI`）。
-4. `browser-session.ts` 中 `page.locator(\`aria-ref=${ref}\`)` 可以换成 `page.getByRef(ref)`（动作解析与回查密码两处都需要 ref 是否带 `f1e12` 帧前缀的差异验证）。
-5. 1.66 还会给必填控件输出 `[required]`、`<option>` 名称改用 `label` 属性 —— 检查 `test/aria.test.ts`、`test/browser-session.test.ts` 里对输出逐字的断言。
-6. 1.66 之前的 1.63 提供 `ariaSnapshotJSON()`（JSON 形式快照），如果用得上，`pruneSnapshot` 可以从 YAML 文本解析改成处理 JSON。
+3. 删掉 `snapshot.ts` 的 `shortenUrl` 及其用例，改用上游输出的相对 `/url`（断言改成 `/url: /next` 形式；注意 Playwright 1.66 起 iframe 节点会多出 `/baseURI`）。
+4. `target.ts` 和 `snapshot.ts` 中的 `page.locator(\`aria-ref=${ref}\`)` 可以换成 `page.getByRef(ref)`（动作解析与回查密码两处都需要 ref 是否带 `f1e12` 帧前缀的差异验证）。
+5. 1.66 还会给必填控件输出 `[required]`、`<option>` 名称改用 `label` 属性 —— 检查 `test/snapshot.test.ts`、`test/browser-session.test.ts` 里对输出逐字的断言。
+6. 1.66 之前的 1.63 提供 `ariaSnapshotJSON()`（JSON 形式快照），如果用得上，`parseSnapshot` 可以从 YAML 文本解析改成处理 JSON。
 
 <a id="measurements"></a>
 ## 3. 体积数据（2026-12-20，真实抓取）
@@ -112,8 +112,8 @@ console.log(el.data.snapshot.length, el.data.snapshot.includes("snapshot truncat
 ## 5. 已知行为与坑
 
 - **ref 生命周期**：Playwright 的 `aria-ref=` 只认该帧最近一次 `ariaSnapshot`（内部 `_lastAriaSnapshotForQuery`）。同一文档重复快照编号稳定、普通点击/输入不掉 ref，但导航、或同一帧被重新快照后，旧 ref 全部失效；我们的工具描述也写着“observe again before the next targeted action”。
-- **非语义化点击目标**：只按 ARIA 角色筛会漏掉页面把 click 绑在 `div`/`p` 上的控件（典型是 the-internet `entry_ad` 的 `<div class="modal-footer"><p>Close</p></div>`，ARIA 里只是一个 paragraph，ref 有但行被剪掉，模型看得到 ref 号空档却看不到元素）。`pruneSnapshot` 因此额外保留 Playwright 标了 `[cursor=pointer]` 的节点：它只标在计算样式 `cursor: pointer` 的最外层节点上（子节点不会重复标），所以命中率等于页面自己给的可点提示。误报仅在页面给纯装饰元素设了 pointer 光标时，代价是多一行（例如 `<label>` 会显示成可点的 `generic: Username`），且保留下来的可点节点会额外保留其直接 `- text:` 子行，这样 `<div onclick>Card with <a>…</a></div>` 这类无名可点容器仍带着自己的文字标签；注意别把引号名字里出现的 `[cursor=pointer]` 当成标记（`readKey` 会跳过 JSON 引号字符串，有用例覆盖）。
+- **非语义化点击目标**：只按 ARIA 角色筛会漏掉页面把 click 绑在 `div`/`p` 上的控件（典型是 the-internet `entry_ad` 的 `<div class="modal-footer"><p>Close</p></div>`，ARIA 里只是一个 paragraph，ref 有但行被剪掉，模型看得到 ref 号空档却看不到元素）。`printSnapshot` 因此额外保留 Playwright 标了 `[cursor=pointer]` 的节点：它只标在计算样式 `cursor: pointer` 的最外层节点上（子节点不会重复标），所以命中率等于页面自己给的可点提示。误报仅在页面给纯装饰元素设了 pointer 光标时，代价是多一行（例如 `<label>` 会显示成可点的 `generic: Username`），且保留下来的可点节点会额外保留其直接 `- text:` 子行，这样 `<div onclick>Card with <a>…</a></div>` 这类无名可点容器仍带着自己的文字标签；注意别把引号名字里出现的 `[cursor=pointer]` 当成标记（`readKey` 会跳过 JSON 引号字符串，有用例覆盖）。
 - **帧前缀**：同一个页面被窗口池复用后，主帧的 ref 会带帧序号前缀（见过 `f1e13`、`f3e13`），`aria-ref=f3e13` 照样解析。测试里写正则要允许 `(?:f\d+)?e\d+`，不能假设主帧没有前缀。
-- **密码**：Playwright 的 AI 快照会打印 `input[type=password]` 的明文值（`- textbox [ref=e7]: secret`），脱敏只能我们自己做；同时确保 `secretValueRefs` 只看 `textbox` 且带值的行。
+- **密码**：Playwright 的 AI 快照会打印 `input[type=password]` 的明文值（`- textbox [ref=e7]: secret`），脱敏只能我们自己做；同时确保 `parseSnapshot` 只收集带值的 `textbox` 引用。
 - **`markdown` 不能删**：见第 3 节数据，链接多的内容页 elements 会撞 24k 截断，markdown 只有它的 1/10–1/6。
 - **`page.locator("body")` 在无 `body` 的文档（XML/SVG 响应）返回空串**，不是抛错；`readAriaSnapshot` 里 catch 只为兜底。

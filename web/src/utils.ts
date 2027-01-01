@@ -1,6 +1,3 @@
-// ---------------------------------------------------------------------------------------------------------------------
-// Async
-
 /** Returns the task result, or undefined on timeout. The task can still finish on its own. */
 export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T | undefined> {
   const stop = Promise.withResolvers<undefined>();
@@ -15,9 +12,6 @@ export async function raceTimeout<T>(task: Promise<T>, timeoutMs: number, signal
     signal?.removeEventListener("abort", abort);
   }
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Strings
 
 /** Replaces characters outside `[A-Za-z0-9_-]` so a name is safe for tool registries. */
 export function sanitizeName(value: string): string {
@@ -34,9 +28,6 @@ export function isBlank(value: string | undefined): boolean {
   return trimOrEmpty(value) === "";
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Errors
-
 /** Returns the useful message of an Error and a safe string for any other thrown value. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -50,9 +41,6 @@ export function hasErrorCode(error: unknown, code: string): boolean {
 export function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && error.name === "TimeoutError";
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// URLs
 
 /** Parses an absolute HTTP(S) URL, returning null for malformed or unsupported URLs. */
 export function parseHttpUrl(raw: string): URL | null {

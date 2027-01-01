@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baseUrl, client } from "./server-client";
+import { client } from "./server-client";
 
 test("GET /healthy reports browser readiness", async () => {
-  const response = await client.get(`${baseUrl}/healthy`);
+  const response = await client.get("/healthy");
   const body = response.data as Record<string, unknown>;
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
@@ -14,7 +14,7 @@ test("GET /healthy reports browser readiness", async () => {
 
 test("POST /fetch returns extracted page content", async () => {
   const targetUrl = "https://example.com/";
-  const response = await client.post(`${baseUrl}/fetch`, { url: targetUrl });
+  const response = await client.post("/fetch", { url: targetUrl });
   const body = response.data as Record<string, unknown>;
   assert.equal(response.status, 200);
   assert.equal(body.url, targetUrl);
@@ -29,7 +29,7 @@ test("POST /fetch returns extracted page content", async () => {
 });
 
 test("POST /search returns web search results", async () => {
-  const response = await client.post(`${baseUrl}/search`, { query: "Godot Engine", count: 5 });
+  const response = await client.post("/search", { query: "Godot Engine", count: 5 });
   const body = response.data as { query?: unknown; results?: unknown; screenshotPath?: unknown; screenshotError?: unknown };
   assert.equal(response.status, 200);
   assert.equal(body.query, "Godot Engine");
@@ -46,11 +46,11 @@ test("POST /search returns web search results", async () => {
 });
 
 test("POST /search rejects a missing or non-numeric count before opening a page", async () => {
-  const missing = await client.post(`${baseUrl}/search`, { query: "Godot Engine" }, { validateStatus: () => true });
+  const missing = await client.post("/search", { query: "Godot Engine" }, { validateStatus: () => true });
   assert.equal(missing.status, 400);
   assert.equal(missing.data.error.code, "INVALID_REQUEST");
 
-  const notANumber = await client.post(`${baseUrl}/search`, { query: "Godot Engine", count: "5" }, { validateStatus: () => true });
+  const notANumber = await client.post("/search", { query: "Godot Engine", count: "5" }, { validateStatus: () => true });
   assert.equal(notANumber.status, 400);
   assert.equal(notANumber.data.error.code, "INVALID_REQUEST");
 });

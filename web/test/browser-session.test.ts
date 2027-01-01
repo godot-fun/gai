@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { Dialog, Page } from "playwright-core";
-import { normalizeKey, readActions } from "../src/services/browser/browser-actions";
-import { BrowserSession, BrowserSessionManager } from "../src/services/browser/browser-session";
-import { readScreenshotOptions } from "../src/services/browser/screenshot-service";
-import { EMPTY_PAGE_SNAPSHOT } from "../src/services/browser/snapshot";
+import { normalizeKey, readActions } from "../src/browser/actions";
+import { BrowserSession, BrowserSessionManager } from "../src/browser/session";
+import { readScreenshotOptions } from "../src/browser/screenshot-service";
+import { EMPTY_PAGE_SNAPSHOT } from "../src/browser/snapshot";
 
 const previewPath = path.join(os.tmpdir(), "preview.webp");
 const screenshot = readScreenshotOptions(previewPath);
@@ -581,6 +581,18 @@ test("an aborted queued batch never acquires a page, and cancellation skips the 
   assert.equal(result.ok, false);
   assert.equal(result.completedActions, 1);
   assert.equal(navigations, 1);
+});
+
+test("an unexpected error in one batch does not block the next batch", async (t) => {
+  const page = createFakePage();
+  const url = t.mock.method(page, "url");
+  url.mock.mockImplementationOnce(() => { throw new Error("page disappeared"); });
+  const session = new BrowserSession(async () => page);
+  const actions = readActions([{ action: "open", url: "https://example.com/" }]);
+  const first = session.execute(actions);
+  const second = session.execute(actions);
+  await assert.rejects(first, /page disappeared/);
+  assert.equal((await second).url, "https://example.com/");
 });
 
 test("concurrent batches keep their own final observation", async () => {

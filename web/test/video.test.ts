@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { browserService } from "../src/services/browser/browser-service";
-import type { VideoTask } from "../src/services/video/video-types";
+import { browserService } from "../src/browser/service";
+import type { VideoTask } from "../src/video/types";
 import { startApi } from "./server-client";
 
 const url = "https://www.bilibili.com/video/BV1234567890";
@@ -77,11 +77,36 @@ test("preview, unsafe CDN redirect and truncated body leave no output or tempora
   assert.equal(release.mock.callCount(), 3);
 });
 
+test("an error page with status 200 is never saved as media", async (t) => {
+  const { dir, download } = await fixture(t);
+  const types = ["text/html", "application/json", "application/problem+json; charset=utf-8", "application/xml"];
+  let contentType = "";
+  t.mock.method(globalThis, "fetch", async () => new Response("error", { headers: { "content-type": contentType } }));
+  for (const type of types) {
+    contentType = type;
+    const task = await download({ timelength: 3000, durl: [{ url: cdn + "full.mp4" }] });
+    assert.equal(task.error?.code, "VIDEO_DOWNLOAD_FAILED", type);
+  }
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a mismatched content length cancels the response before writing", async (t) => {
+  const { dir, download } = await fixture(t);
+  let cancelled = false;
+  const body = new ReadableStream({ cancel() { cancelled = true; } });
+  t.mock.method(globalThis, "fetch", async () => new Response(body, { headers: { "content-length": "5" } }));
+  const task = await download({ timelength: 3000, durl: [{ url: cdn + "full.mp4", size: 10 }] });
+  assert.equal(task.error?.code, "VIDEO_VALIDATION_FAILED");
+  assert.equal(cancelled, true);
+  assert.deepEqual(await readdir(dir), []);
+});
+
 test("HTTP tasks return the original file paths and never combine tracks", async (t) => {
   const { dir, download } = await fixture(t);
   t.mock.method(globalThis, "fetch", async (address: URL) => new Response(Buffer.from(address.pathname)));
   const direct = await download({ timelength: 3000, durl: [{ url: cdn + "full.mp4" }] });
   assert.equal(direct.status, "completed");
+  assert.equal(direct.duration, 3);
   assert.equal(direct.videoPath, path.join(dir, "video.mp4"));
   assert.ok(!("audioPath" in direct));
   assert.equal(await readFile(direct.videoPath!, "utf8"), "/full.mp4");

@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
+import { IncomingMessage, ServerResponse } from "node:http";
+import { Socket } from "node:net";
 import { test } from "node:test";
-import { HttpError, optionalString, requireString } from "../src/http";
+import { HttpError, optionalString, requireString, sendError, sendJson } from "../src/http";
+
+test("a timeout response ignores a late result or error", () => {
+  const response = new ServerResponse(new IncomingMessage(new Socket()));
+  sendError(response, new HttpError(504, "REQUEST_TIMEOUT", "Request timed out"));
+  sendJson(response, 200, {});
+  sendError(response, new Error("late failure"));
+  assert.equal(response.statusCode, 504);
+  assert.equal(response.writableEnded, true);
+  assert.equal(response.destroyed, false);
+});
 
 test("requireString accepts a non-blank string", () => {
   assert.equal(requireString("value", "field"), "value");

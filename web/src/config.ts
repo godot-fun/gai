@@ -1,7 +1,7 @@
 import path from "node:path";
 import dotenv from "dotenv";
 import { ProxyAgent, setGlobalDispatcher } from "undici";
-import { isBlank, trimOrEmpty } from "./utils";
+import { trimOrEmpty } from "./utils";
 
 // Windows already sets LOCALAPPDATA; override so .env can replace it before camoufox loads.
 dotenv.config({ override: true });
@@ -22,30 +22,28 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 /** A page load or `goto` gets half the budget, so one slow site cannot spend the whole call. */
 export const NAVIGATION_TIMEOUT_MS = REQUEST_TIMEOUT_MS / 2;
 
-function readPositiveInteger(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (isBlank(raw)) return fallback;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
-  return value;
+function readPort(raw?: string): number {
+  const port = Number(trimOrEmpty(raw) || "3000");
+  if (!Number.isSafeInteger(port) || port <= 0) throw new Error("PORT must be a positive integer");
+  return port;
 }
 
-function readArgument(name: string): string {
-  const prefix = `--${name}=`;
-  for (const argument of process.argv) {
-    if (argument.startsWith(prefix)) return argument.slice(prefix.length).trim();
+function readProxy(args: string[], fallback?: string): string {
+  const prefix = "--proxy-address=";
+  for (const arg of args) {
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length).trim() || trimOrEmpty(fallback);
   }
-  return "";
+  return trimOrEmpty(fallback);
 }
 
-export function loadConfig() {
+export function loadConfig(env = process.env, args = process.argv) {
   return {
-    host: trimOrEmpty(process.env.HOST) || "127.0.0.1",
-    port: readPositiveInteger("PORT", 3000),
-    userDataDir: trimOrEmpty(process.env.CAMOUFOX_USER_DATA_DIR) || "./.user_data",
-    browserVisible: trimOrEmpty(process.env.BROWSER_VISIBLE).toLowerCase() === "true",
-    proxy: readArgument("proxy-address") || trimOrEmpty(process.env.BROWSER_PROXY),
-    mcpConfigPath: trimOrEmpty(process.env.MCP_CONFIG_PATH) || "mcp.json",
+    host: trimOrEmpty(env.HOST) || "127.0.0.1",
+    port: readPort(env.PORT),
+    userDataDir: trimOrEmpty(env.CAMOUFOX_USER_DATA_DIR) || "./.user_data",
+    browserVisible: trimOrEmpty(env.BROWSER_VISIBLE).toLowerCase() === "true",
+    proxy: readProxy(args, env.BROWSER_PROXY),
+    mcpConfigPath: trimOrEmpty(env.MCP_CONFIG_PATH) || "mcp.json",
   };
 }
 

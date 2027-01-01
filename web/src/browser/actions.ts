@@ -1,59 +1,71 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "playwright-core";
-import { HttpError, HttpStatus, optionalString, requireString, type JsonObject } from "../../http";
-import { errorMessage, parseHttpUrl, raceTimeout } from "../../utils";
-import { PASSWORD_MASK } from "./aria";
-import { browserService, navigatePage, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
-import { readTarget, resolveTarget, targetName, type Target } from "./browser-target";
-import type { ActionContext } from "./browser-types";
-import { takeSnapshot } from "./snapshot";
+import { HttpError, HttpStatus, optionalString, requireString, type JsonObject } from "../http";
+import { errorMessage, parseHttpUrl, raceTimeout } from "../utils";
+import { browserService, navigatePage, PAGE_SETTLE_TIMEOUT_MS } from "./service";
+import { readTarget, resolveTarget, targetName, type Target } from "./target";
+import type { ActionContext } from "./types";
+import { PASSWORD_MASK, takeSnapshot } from "./snapshot";
 
 export const BROWSER_ACTIONS = [
   "elements", "markdown", "screenshot", "open", "back", "forward", "reload",
   "click", "hover", "hold", "drag", "scroll", "type", "press", "select", "upload", "dialog",
-] as const;
+];
 
-/** Only validated fields reach the session. Never copy the original request into a step. */
-export type BrowserAction =
-  | { action: "elements" | "markdown" | "screenshot" | "back" | "forward" | "reload" }
-  | { action: "open"; url: URL }
+type Observation = "elements" | "markdown" | "screenshot";
+
+type ElementAction =
   | { action: "click" | "hover" | "hold"; target: Target }
   | { action: "drag"; target: Target; drop: Target }
   | { action: "scroll"; target: Target | null; direction: "up" | "down" }
   | { action: "type"; target: Target; text: string }
   | { action: "press"; target: Target | null; key: string }
   | { action: "select"; target: Target; value: string }
-  | { action: "upload"; target: Target; files: string[] }
-  | { action: "dialog"; value: "accept" | "dismiss"; text: string };
+  | { action: "upload"; target: Target; files: string[] };
 
+export type BrowserAction =
+  | { action: Observation | "back" | "forward" | "reload" }
+  | { action: "open"; url: URL }
+  | { action: "dialog"; value: "accept" | "dismiss"; text: string }
+  | ElementAction;
+
+/** Validate the entire batch before any step can change the page. */
 export function readActions(value: unknown): BrowserAction[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "actions must be a non-empty array");
   }
 
   const steps: BrowserAction[] = [];
-  for (const [index, data] of value.entries()) {
-    const step = `Step ${index + 1}`;
+  for (let i = 0; i < value.length; i++) {
+    const data = value[i];
+    const step = `Step ${i + 1}`;
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} must be an object`);
     }
-    const fields: JsonObject = data;
-    const action = typeof fields.action === "string" ? fields.action.trim() : "";
-    const name = BROWSER_ACTIONS.find(item => item === action);
-    if (!name) {
-      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_ACTION", `${step} action must be one of: ${BROWSER_ACTIONS.join(", ")}`);
-    }
+
+    const name = typeof data.action === "string" ? data.action.trim() : "";
+    let action: BrowserAction | undefined;
     try {
-      steps.push(readAction(name, fields, index === value.length - 1));
+      action = readAction(name, data, i === value.length - 1);
     } catch (error) {
       throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", `${step} (${name}): ${errorMessage(error)}`);
     }
+    if (!action) {
+      throw new HttpError(HttpStatus.BAD_REQUEST, "INVALID_ACTION", `${step} action must be one of: ${BROWSER_ACTIONS.join(", ")}`);
+    }
+    steps.push(action);
   }
   return steps;
 }
 
-function readAction(action: BrowserAction["action"], data: JsonObject, last: boolean): BrowserAction {
+function requireTarget(data: JsonObject): Target {
+  const target = readTarget(data);
+  if (!target) throw new Error("needs a ref from elements or a selector");
+  return target;
+}
+
+function readAction(action: string, data: JsonObject, last: boolean): BrowserAction | undefined {
   switch (action) {
     case "elements":
     case "markdown":
@@ -70,8 +82,11 @@ function readAction(action: BrowserAction["action"], data: JsonObject, last: boo
       if (!url || !/^https?:\/\//i.test(raw)) throw new Error("url must be an absolute HTTP or HTTPS URL");
       return { action, url };
     }
-    case "press":
-      return { action, target: readTarget(data), key: normalizeKey(requireString(data.key, "key")) };
+    case "press": {
+      const target = readTarget(data);
+      const key = requireString(data.key, "key");
+      return { action, target, key: normalizeKey(key) };
+    }
     case "scroll": {
       const target = readTarget(data);
       const direction = optionalString(data.direction, "direction")?.trim().toLowerCase() || "down";
@@ -83,29 +98,26 @@ function readAction(action: BrowserAction["action"], data: JsonObject, last: boo
       if (value !== "accept" && value !== "dismiss") throw new Error("value must be accept or dismiss");
       return { action, value, text: optionalString(data.text, "text") ?? "" };
     }
-  }
-
-  const target = readTarget(data);
-  if (!target) throw new Error("needs a ref from elements or a selector");
-  switch (action) {
     case "click":
     case "hover":
     case "hold":
-      return { action, target };
+      return { action, target: requireTarget(data) };
     case "drag": {
+      const target = requireTarget(data);
       const drop = readTarget(data, true);
       if (!drop) throw new Error("needs a drop target (toRef or toSelector)");
       return { action, target, drop };
     }
     case "type": {
+      const target = requireTarget(data);
       const text = optionalString(data.text, "text");
       if (!text) throw new Error("needs non-empty text");
       return { action, target, text };
     }
     case "select":
-      return { action, target, value: requireString(data.value, "value").trim() };
+      return { action, target: requireTarget(data), value: requireString(data.value, "value").trim() };
     case "upload":
-      return { action, target, files: readFiles(data.files) };
+      return { action, target: requireTarget(data), files: readFiles(data.files) };
   }
 }
 
@@ -148,71 +160,70 @@ function actionLabel(step: BrowserAction): string {
       if (!from && !to) return "";
       return `${from || "?"}, ${to || "?"}`;
     }
-    case "type":
-    case "click":
-    case "hover":
-    case "hold":
-    case "select":
-    case "upload":
-      return targetName(step.target);
     default:
+      if ("target" in step) return targetName(step.target);
       return "";
   }
 }
 
-/** Only this phase touches a live page. The whole batch has already passed validation. */
+/** Only this phase touches a live page. */
 export async function executeAction(step: BrowserAction, context: ActionContext): Promise<void> {
-  const { page, result, timeout, signal } = context;
-  const options = { timeout, signal };
+  const { page, timeout, signal } = context;
   switch (step.action) {
     case "elements":
-      result.snapshot = await takeSnapshot(page, Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal);
-      result.observation = "elements";
-      return;
-    case "markdown": {
-      const markdown = await raceTimeout(browserService.extractPageMarkdown(page), timeout, signal);
-      if (!markdown) throw new Error("timed out reading the page");
-      result.markdown = markdown.content;
-      result.observation = "markdown";
-      return;
-    }
+    case "markdown":
     case "screenshot":
-      await context.capture();
-      if (!result.screenshotPath) throw new Error(result.screenshotError || "missing screenshotPath");
-      result.observation = "screenshot";
-      return;
+      return observe(step.action, context);
     case "open":
       return navigatePage(page, step.url.href, timeout, signal);
     case "back":
-      await page.goBack({ waitUntil: "domcontentloaded", ...options });
+      await page.goBack({ waitUntil: "domcontentloaded", timeout, signal });
       return;
     case "forward":
-      await page.goForward({ waitUntil: "domcontentloaded", ...options });
+      await page.goForward({ waitUntil: "domcontentloaded", timeout, signal });
       return;
     case "reload":
-      await page.reload({ waitUntil: "domcontentloaded", ...options });
+      await page.reload({ waitUntil: "domcontentloaded", timeout, signal });
       return;
     case "dialog":
       return context.answerDialog(step.value === "accept", step.text);
-    case "press": {
-      if (!step.target) return page.keyboard.press(step.key);
-      const target = await resolveTarget(context, step.target, step.action);
-      return target.press(step.key, options);
-    }
-    case "scroll": {
-      if (step.target) {
-        const target = await resolveTarget(context, step.target, step.action);
-        return target.scrollIntoViewIfNeeded(options);
-      }
-      // Keep a little overlap between successive views.
-      return page.evaluate((direction) => {
-        window.scrollBy(0, (direction === "up" ? -1 : 1) * window.innerHeight * 0.9);
-      }, step.direction);
-    }
+    default:
+      return interact(step, context);
+  }
+}
+
+async function observe(action: Observation, context: ActionContext): Promise<void> {
+  const { page, result, timeout, signal } = context;
+  if (action === "elements") {
+    result.snapshot = await takeSnapshot(page, Math.min(timeout, PAGE_SETTLE_TIMEOUT_MS), signal);
+  } else if (action === "markdown") {
+    const markdown = await raceTimeout(browserService.extractPageMarkdown(page), timeout, signal);
+    if (!markdown) throw new Error("timed out reading the page");
+    result.markdown = markdown.content;
+  } else {
+    await context.capture();
+    if (!result.screenshotPath) throw new Error(result.screenshotError || "missing screenshotPath");
+  }
+  result.observation = action;
+}
+
+async function interact(step: ElementAction, context: ActionContext): Promise<void> {
+  const { page, timeout, signal } = context;
+  // Only press and scroll can apply to the whole page.
+  if (!step.target) {
+    if (step.action === "press") return page.keyboard.press(step.key);
+    if (step.action !== "scroll") throw new Error("missing target");
+    const distance = step.direction === "up" ? -0.9 : 0.9;
+    return page.evaluate(fraction => window.scrollBy(0, fraction * window.innerHeight), distance);
   }
 
+  const options = { timeout, signal };
   const target = await resolveTarget(context, step.target, step.action);
   switch (step.action) {
+    case "press":
+      return target.press(step.key, options);
+    case "scroll":
+      return target.scrollIntoViewIfNeeded(options);
     case "click":
       return click(target, step.target.info?.popupExpected ?? true, context);
     case "hover":
@@ -285,36 +296,21 @@ async function uploadFiles(target: Locator, files: string[], context: ActionCont
 
 /** Maps common key names to Playwright names. */
 const KEY_ALIASES: Record<string, string> = {
-  ctrl: "Control",
-  control: "Control",
-  cmd: "Meta",
-  command: "Meta",
-  meta: "Meta",
-  super: "Meta",
-  win: "Meta",
-  alt: "Alt",
-  option: "Alt",
-  opt: "Alt",
+  ctrl: "Control", control: "Control",
+  cmd: "Meta", command: "Meta", meta: "Meta", super: "Meta", win: "Meta",
+  alt: "Alt", option: "Alt", opt: "Alt",
   shift: "Shift",
-  esc: "Escape",
-  escape: "Escape",
-  return: "Enter",
-  enter: "Enter",
+  esc: "Escape", escape: "Escape",
+  return: "Enter", enter: "Enter",
   tab: "Tab",
-  space: "Space",
-  spacebar: "Space",
+  space: "Space", spacebar: "Space",
   backspace: "Backspace",
-  del: "Delete",
-  delete: "Delete",
+  del: "Delete", delete: "Delete",
   ins: "Insert",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-  up: "ArrowUp",
-  down: "ArrowDown",
-  pageup: "PageUp",
-  pagedown: "PageDown",
-  home: "Home",
-  end: "End",
+  left: "ArrowLeft", right: "ArrowRight",
+  up: "ArrowUp", down: "ArrowDown",
+  pageup: "PageUp", pagedown: "PageDown",
+  home: "Home", end: "End",
 };
 
 /** Translates `Alt+Left` into `Alt+ArrowLeft`; unknown parts are passed through untouched. */

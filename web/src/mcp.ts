@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { config } from "../config";
-import { hasErrorCode, sanitizeName } from "../utils";
+import { config } from "./config";
+import { hasErrorCode, sanitizeName } from "./utils";
 
 interface StdioServer {
   transport: "stdio";
@@ -18,16 +18,7 @@ interface HttpServer {
   headers?: Record<string, string>;
 }
 
-type McpServerConfig = StdioServer | HttpServer;
-
-interface McpConfig {
-  servers?: Record<string, McpServerConfig>;
-}
-
-interface Connection {
-  client: Client;
-  tools: Tool[];
-}
+type Servers = Record<string, StdioServer | HttpServer>;
 
 /** One entry of `GET /mcp/tools`, named the way the agent's tool registry wants it. */
 interface ToolDescription {
@@ -39,50 +30,44 @@ interface ToolDescription {
 }
 
 export class McpService {
-  private readonly connections = new Map<string, Connection>();
-  private loading: Promise<void> | null = null;
+  private readonly clients = new Map<string, Client>();
+  private toolList: Promise<ToolDescription[]> | null = null;
 
-  async listTools(): Promise<ToolDescription[]> {
-    await this.ensureConnected();
-    const tools: ToolDescription[] = [];
-    for (const [server, connection] of this.connections) {
-      for (const tool of connection.tools) tools.push(describeTool(server, tool));
-    }
-    return tools;
+  constructor(private readonly configPath = config.mcpConfigPath) {}
+
+  /** Concurrent requests share one connection attempt and the resulting tool list. */
+  listTools(): Promise<ToolDescription[]> {
+    if (!this.toolList) this.toolList = this.connect();
+    return this.toolList;
   }
 
   async callTool(server: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-    await this.ensureConnected();
-    const connection = this.connections.get(server);
-    if (connection === undefined) throw new Error(`Unknown MCP server: ${server}`);
-    return connection.client.callTool({ name, arguments: args });
+    await this.listTools();
+    const client = this.clients.get(server);
+    if (!client) throw new Error(`Unknown MCP server: ${server}`);
+    return client.callTool({ name, arguments: args });
   }
 
   async close(): Promise<void> {
-    this.loading = null;
+    this.toolList = null;
     const closing = [];
-    for (const connection of this.connections.values()) closing.push(connection.client.close());
+    for (const client of this.clients.values()) closing.push(client.close());
+    this.clients.clear();
     await Promise.allSettled(closing);
-    this.connections.clear();
   }
 
-  /** Connects every configured server once; concurrent callers await the same attempt. */
-  private ensureConnected(): Promise<void> {
-    if (!this.loading) this.loading = this.connect();
-    return this.loading;
-  }
-
-  private async connect(): Promise<void> {
+  private async connect(): Promise<ToolDescription[]> {
+    const tools: ToolDescription[] = [];
     try {
-      const servers = await readServers(config.mcpConfigPath);
+      const servers = await readServers(this.configPath);
       for (const [name, server] of Object.entries(servers)) {
         const client = new Client({ name: "gai", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
         await client.connect(createTransport(server));
-        const connection: Connection = { client, tools: [] };
-        this.connections.set(name, connection);
+        this.clients.set(name, client);
         const result = await client.listTools();
-        connection.tools = result.tools;
+        for (const tool of result.tools) tools.push(describeTool(name, tool));
       }
+      return tools;
     } catch (error) {
       await this.close();
       throw error;
@@ -90,10 +75,10 @@ export class McpService {
   }
 }
 
-async function readServers(path: string): Promise<Record<string, McpServerConfig>> {
+async function readServers(path: string): Promise<Servers> {
   try {
     const text = await readFile(path, "utf8");
-    const settings: McpConfig = JSON.parse(text);
+    const settings: { servers?: Servers } = JSON.parse(text);
     return settings.servers ?? {};
   } catch (error) {
     if (hasErrorCode(error, "ENOENT")) return {};
@@ -101,7 +86,7 @@ async function readServers(path: string): Promise<Record<string, McpServerConfig
   }
 }
 
-function createTransport(server: McpServerConfig) {
+function createTransport(server: StdioServer | HttpServer) {
   if (server.transport === "stdio") {
     const { command, args, cwd, env } = server;
     return new StdioClientTransport({ command, args, cwd, env });

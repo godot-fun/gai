@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { BROWSER_ACTIONS, describeAction, readActions } from "../src/services/browser/browser-actions";
+import { BROWSER_ACTIONS, describeAction, readActions } from "../src/browser/actions";
 
 test("all 17 actions parse in request order", () => {
   const commands = [
@@ -73,6 +73,16 @@ test("only a single final observation is allowed", () => {
       assert.throws(() => readActions([{ action }, { action: next, ref: "e1" }]), /Step 1.*must be last/);
     }
   }
+});
+
+test("unknown actions and invalid fields report the failing step with distinct codes", () => {
+  const open = { action: "open", url: "https://example.org" };
+  assert.throws(() => readActions([open, { action: "wait" }]), {
+    code: "INVALID_ACTION", message: /Step 2 action must be one of/,
+  });
+  assert.throws(() => readActions([open, { action: "click" }]), {
+    code: "INVALID_REQUEST", message: /Step 2 \(click\).*ref/,
+  });
 });
 
 test("reject an invalid batch before executing even its first step", () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { Page } from "playwright-core";
-import { BilibiliDownloader, parsePlayback } from "../src/services/video/bilibili-downloader";
+import { BilibiliDownloader, parsePlayback } from "../src/video/bilibili-downloader";
 
 const site = new BilibiliDownloader();
 const episode = "https://www.bilibili.com/bangumi/play/ep744289?spm_id_from=333.337.0.0";
@@ -46,6 +46,17 @@ test("DASH prefers highest resolution and compatible video and audio codecs", ()
   });
 });
 
+test("DASH without audio is valid, but an unusable audio track falls back to a complete MP4", () => {
+  const dash = { duration: 3, video: [{ baseUrl: "video" }] };
+  const silent = parsePlayback([{ data: { ...mp4, dash } }]);
+  assert.deepEqual(silent.source, { type: "dash", video: { url: "video" } });
+
+  const audio = [{ baseUrl: "audio", mimeType: "audio/webm" }];
+  const fallback = parsePlayback([{ data: { ...mp4, dash: { ...dash, audio } } }]);
+  assert.equal(fallback.source.type, "mp4");
+  assert.throws(() => parsePlayback([{ data: { dash: { ...dash, audio } } }]), { code: "VIDEO_SOURCE_NOT_FOUND" });
+});
+
 function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter) => void, next?: string) {
   const events = new EventEmitter();
   return Object.assign(events, {
@@ -58,6 +69,37 @@ function fakePage(url: string, scripts: string[], onLoad?: (events: EventEmitter
     evaluate: async () => ({ scripts, title: "Title", userAgent: "Test", next }),
   }) as unknown as Page & EventEmitter;
 }
+
+test("playback tries the controls and then the video element only after timeouts", async (t) => {
+  const page = fakePage(episode, ["window.__playinfo__=" + JSON.stringify({ data: mp4 })]);
+  const attempts: string[] = [];
+  const timeout = new Error("player not ready");
+  timeout.name = "TimeoutError";
+  t.mock.method(page, "waitForFunction", async () => {
+    attempts.push("check");
+    throw timeout;
+  });
+  const player = {
+    first: () => player,
+    hover: async () => { attempts.push("controls"); throw timeout; },
+    evaluate: async () => { attempts.push("video"); },
+  };
+  t.mock.method(page, "locator", () => player);
+  const info = await site.resolve(page, new URL(episode), new AbortController().signal);
+  assert.equal(info.source.type, "mp4");
+  assert.deepEqual(attempts, ["check", "controls", "video", "check"]);
+});
+
+test("a network response without the requested episode ID cannot replace embedded playback", async () => {
+  const page = fakePage(episode, ["window.__playinfo__=" + JSON.stringify({ data: mp4 })], events => {
+    events.emit("response", {
+      url: () => "https://api.bilibili.com/ogv/player/playview",
+      json: async () => ({ result: { ...mp4, height: 2160, timelength: 2000 } }),
+    });
+  });
+  const info = await site.resolve(page, new URL(episode), new AbortController().signal);
+  assert.equal(info.duration, 3);
+});
 
 test("a fast player response does not close the page before late updates", async (t) => {
   const send = (events: EventEmitter, duration: number) => events.emit("response", {

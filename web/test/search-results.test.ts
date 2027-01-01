@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeSearchResults } from "../src/services/browser/search";
+import { browserService } from "../src/browser/service";
+import { normalizeSearchResults, searchWeb } from "../src/browser/search";
+
+test("each search engine uses its own query options and releases the page on timeout", async (t) => {
+  const page = {
+    async goto() {
+      throw new DOMException("slow search", "TimeoutError");
+    },
+  };
+  const goto = t.mock.method(page, "goto");
+  t.mock.method(browserService, "openPage", async () => page);
+  const release = t.mock.method(browserService, "releasePage", async () => {});
+
+  await assert.rejects(searchWeb("a b", 2, "google"), { status: 504, message: "Google search timed out" });
+  await assert.rejects(searchWeb("a b", 2, "bing"), { status: 504, message: "Bing search timed out" });
+  assert.deepEqual(goto.mock.calls[0].arguments, ["https://www.google.com/search?q=a+b&num=2&udm=14", { waitUntil: "load" }]);
+  assert.deepEqual(goto.mock.calls[1].arguments, ["https://www.bing.com/search?q=a+b&count=2", { waitUntil: "domcontentloaded" }]);
+  assert.equal(release.mock.callCount(), 2);
+});
 
 test("normalizeSearchResults keeps usable results and numbers them from one", () => {
   const results = normalizeSearchResults([

@@ -17,7 +17,7 @@
 <a id="setup"></a>
 ## 1. 全新克隆和首次运行
 
-**无需手改官方 `camoufox.cfg`，无需编译 Camoufox。** [window-controller.cfg](src/services/browser/window-controller.cfg) 和 [window-controller.ts](src/services/browser/window-controller.ts) 随 Git 分发。前者是浏览器内部执行的 JavaScript，后者在启动前生成私有运行目录。用户机器上的缓存、配置目录和状态文件不需要从旧机器复制。
+**无需手改官方 `camoufox.cfg`，无需编译 Camoufox。** [window-controller.cfg](src/browser/window-controller.cfg) 和 [window-controller.ts](src/browser/window-controller.ts) 随 Git 分发。前者是浏览器内部执行的 JavaScript，后者在启动前生成私有运行目录。用户机器上的缓存、配置目录和状态文件不需要从旧机器复制。
 
 另有一项独立的首次运行要求。当前仓库跟踪 [`.env.example`](.env.example)，忽略 `web/.env`。缺少它时，[WebServer.gd](../agent/server/WebServer.gd) 的 `load_server_config()` 会记错误并保留端口 33713，[config.ts](src/config.ts) 在环境未指定端口时使用 3000。两端可能各自启动成功却无法通信。模板里的端口为 33713。
 
@@ -105,9 +105,9 @@ git log --follow --oneline -- cpp/src/native_os_browser.cpp
 | 入口 | 维护职责 |
 | --- | --- |
 | [server.ts](src/server.ts) | 先等待 BrowserService 启动，再监听 HTTP |
-| [browser-service.ts](src/services/browser/browser-service.ts) | 合并并发启动、传递启动参数、创建持久上下文、判断内部能力、管理窗口池 |
-| [window-controller.ts](src/services/browser/window-controller.ts) | 定位发行包、构建和复用私有目录、清理旧标记、传递环境变量 |
-| [window-controller.cfg](src/services/browser/window-controller.cfg) | 在 Firefox 特权环境中注册监听器、调用 Win32、处理显隐 |
+| [service.ts](src/browser/service.ts) | 合并并发启动、传递启动参数、创建持久上下文、判断内部能力、管理窗口池 |
+| [window-controller.ts](src/browser/window-controller.ts) | 定位发行包、构建和复用私有目录、清理旧标记、传递环境变量 |
+| [window-controller.cfg](src/browser/window-controller.cfg) | 在 Firefox 特权环境中注册监听器、调用 Win32、处理显隐 |
 | [api.ts](src/api.ts) | 报告实际 Node PID 和控制能力 |
 | [BrowserButton.gd](../agent/views/toolbar/BrowserButton.gd) 与 [WebServer.gd](../agent/server/WebServer.gd) | 接收用户意图、同步服务状态、选用适用的控制路径 |
 | [native_os_browser.cpp](../cpp/src/native_os_browser.cpp) | 兼容旧服务或内部控制不可用时的原生回退 |
@@ -118,7 +118,7 @@ git log --follow --oneline -- cpp/src/native_os_browser.cpp
 
 ```text
 web/
-├── src/services/browser/window-controller.cfg  Git 管理的控制脚本
+├── src/browser/window-controller.cfg  Git 管理的控制脚本
 ├── .app_data/                                 官方下载缓存，取决于 LOCALAPPDATA
 ├── .cache/
 │   ├── camoufox/<16 位十六进制摘要>/
@@ -201,7 +201,7 @@ Camoufox 的 Node 包可能在持久上下文之前启动临时 Firefox 探测 G
 <a id="pool"></a>
 ## 6. 窗口池与会话隔离
 
-[BrowserSessionManager](src/services/browser/browser-session.ts) 以整数 `sessionId` 管理会话。[BrowserSession](src/services/browser/browser-session.ts) 串行执行同一会话的操作，首次需要页面时才取用。不同任务可以并发，窗口池不能把同一个 Page 同时交给两个任务。
+[BrowserSessionManager](src/browser/session.ts) 以整数 `sessionId` 管理会话。[BrowserSession](src/browser/session.ts) 串行执行同一会话的操作，首次需要页面时才取用。不同任务可以并发，窗口池不能把同一个 Page 同时交给两个任务。
 
 1. `BrowserWindowPool` 先接收启动页。没有空闲页时先等待正在归还的窗口，仍没有才调用 `context.newPage()`。已关闭或被用户手动导航到其他地址的空闲页会跳过。
 2. `browser.link.open_newwindow = 2` 让网页新开链接倾向独立窗口。自动化点击在来源 Page 上监听 `popup`，跟随弹窗后归还原页面，避免把其他会话刚打开的页面当成本次弹窗。

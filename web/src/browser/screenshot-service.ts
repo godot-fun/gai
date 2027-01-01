@@ -1,8 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
-import { HttpError, HttpStatus, optionalString, requireString } from "../../http";
-import { errorMessage, raceTimeout, trimOrEmpty } from "../../utils";
+import { HttpError, HttpStatus, optionalString, requireString } from "../http";
+import { errorMessage, raceTimeout, trimOrEmpty } from "../utils";
 
 // A hidden or script-blocked page never runs requestAnimationFrame; never wait longer than this.
 const LAYOUT_SETTLE_TIMEOUT_MS = 1_000;

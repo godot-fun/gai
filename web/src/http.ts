@@ -45,6 +45,8 @@ export async function readJsonBody(request: IncomingMessage): Promise<JsonObject
 }
 
 export function sendJson(response: ServerResponse, status: number, value: unknown): void {
+  // A timeout or client disconnect can finish the request while the handler is running.
+  if (response.destroyed || response.headersSent) return;
   const body = JSON.stringify(value);
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -55,6 +57,11 @@ export function sendJson(response: ServerResponse, status: number, value: unknow
 }
 
 export function sendError(response: ServerResponse, error: unknown): void {
+  if (response.destroyed || response.writableEnded) return;
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
   if (error instanceof HttpError) {
     sendJson(response, error.status, { error: { code: error.code, message: error.message } });
     return;

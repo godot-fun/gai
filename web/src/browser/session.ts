@@ -2,18 +2,18 @@ import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Dialog, Download, Page } from "playwright-core";
-import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../../config";
-import { HttpError, HttpStatus } from "../../http";
-import { errorMessage, isTimeoutError, raceTimeout } from "../../utils";
-import { describeAction, executeAction, type BrowserAction } from "./browser-actions";
-import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./browser-service";
-import type { ActionContext, BrowserResult } from "./browser-types";
+import { NAVIGATION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../config";
+import { HttpError, HttpStatus } from "../http";
+import { errorMessage, isTimeoutError, raceTimeout } from "../utils";
+import { describeAction, executeAction, type BrowserAction } from "./actions";
+import { browserService, PAGE_SETTLE_TIMEOUT_MS } from "./service";
+import type { ActionContext, BrowserResult } from "./types";
 import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
 
 const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 const MAX_ERROR_CHARS = 1_000;
 /** Keeps the reply ahead of the HTTP request timeout, so the agent gets the reason instead of a 504. */
-const BUDGET_MARGIN_MS = 5_000;
+const BATCH_TIMEOUT_MS = REQUEST_TIMEOUT_MS - 5_000;
 const MIN_BUDGET_MS = 2_000;
 
 /** The time spent waiting in the queue counts against this request too. */
@@ -24,12 +24,10 @@ class Batch {
     screenshotPath: "", screenshotError: "",
   };
   readonly signal: AbortSignal;
-  private readonly deadline: number;
+  private readonly deadline = Date.now() + BATCH_TIMEOUT_MS;
 
-  constructor(readonly screenshot?: ScreenshotOptions, signal?: AbortSignal) {
-    const budget = REQUEST_TIMEOUT_MS - BUDGET_MARGIN_MS;
-    this.deadline = Date.now() + budget;
-    const expiry = AbortSignal.timeout(budget);
+  constructor(private readonly screenshot?: ScreenshotOptions, signal?: AbortSignal) {
+    const expiry = AbortSignal.timeout(BATCH_TIMEOUT_MS);
     this.signal = signal ? AbortSignal.any([signal, expiry]) : expiry;
   }
 
@@ -37,14 +35,16 @@ class Batch {
     return this.deadline - Date.now();
   }
 
-  actionTimeout(limit: number): number {
+  checkTime(): number {
     this.signal.throwIfAborted();
     const remaining = this.remaining();
     if (remaining < MIN_BUDGET_MS) throw new Error("request ran out of time");
-    return Math.min(remaining, limit);
+    return remaining;
   }
 
   async capture(page: Page, signal: AbortSignal): Promise<void> {
+    // An explicit screenshot also serves as the preview. Don't retry a failed shot.
+    if (!this.screenshot || this.result.screenshotPath || this.result.screenshotError) return;
     const remaining = this.remaining();
     if (remaining < MIN_BUDGET_MS) {
       this.result.screenshotError = "No time left for a preview";
@@ -69,12 +69,14 @@ export class BrowserSession {
   constructor(private readonly openPage = () => browserService.openPage()) {}
 
   /** One queue entry owns the whole batch, including the final observation and preview. */
-  execute(actions: readonly BrowserAction[], screenshot?: ScreenshotOptions, signal?: AbortSignal): Promise<BrowserResult> {
-    const batch = new Batch(screenshot, signal);
+  async execute(actions: readonly BrowserAction[], screenshot?: ScreenshotOptions, signal?: AbortSignal): Promise<BrowserResult> {
+    const openOnly = actions.length === 1 && actions[0].action === "open";
+    const batch = new Batch(openOnly ? undefined : screenshot, signal);
     const task = this.queue.then(() => this.runActions(actions, batch));
-    // Only the caller needs the result. Keep the queue moving even if this batch fails.
-    this.queue = task.then(() => undefined, () => undefined);
-    return task;
+    // Report unexpected errors to this caller without blocking the next batch.
+    this.queue = task.catch(() => {});
+    await task;
+    return batch.result;
   }
 
   /** Closes this session's agent page; the browser itself stays alive for `/fetch` and `/search`. */
@@ -82,8 +84,13 @@ export class BrowserSession {
     await this.queue;
     const page = this.page;
     this.page = null;
-    this.pendingDialog = null;
+    this.clearDialog();
     if (page) await browserService.releasePage(page);
+  }
+
+  private clearDialog(): void {
+    this.pendingDialog = null;
+    this.dialogOpened = new AbortController();
   }
 
   /** Set up the session's first page, a replacement for a closed page, or a popup. */
@@ -91,14 +98,14 @@ export class BrowserSession {
     // A listener makes Playwright suppress the OS picker. Only the upload action supplies files.
     page.on("filechooser", () => {});
     try {
-      await installNameHelper(page);
+      await page.addInitScript(NAME_HELPER);
+      await page.evaluate(NAME_HELPER);
     } catch (error) {
       await browserService.releasePage(page);
       throw error;
     }
     this.page = page;
-    this.pendingDialog = null;
-    this.dialogOpened = new AbortController();
+    this.clearDialog();
     // Playwright otherwise discards downloads on shutdown and dismisses dialogs automatically.
     page.on("download", saveDownload);
     page.on("dialog", (dialog) => {
@@ -108,7 +115,7 @@ export class BrowserSession {
     });
   }
 
-  private async runActions(actions: readonly BrowserAction[], batch: Batch): Promise<BrowserResult> {
+  private async runActions(actions: readonly BrowserAction[], batch: Batch): Promise<void> {
     const { result } = batch;
     const summary: string[] = [];
     for (const step of actions) {
@@ -128,21 +135,22 @@ export class BrowserSession {
       summary.push(describeAction(step));
     }
     result.summary = summary.join("\n");
-    const openOnly = actions.length === 1 && actions[0].action === "open";
-    return this.collectResult(batch, openOnly);
+    await this.collectResult(batch);
   }
 
   private async createActionContext(step: BrowserAction, batch: Batch): Promise<ActionContext> {
-    const limit = step.action === "open" ? NAVIGATION_TIMEOUT_MS : DEFAULT_ACTION_TIMEOUT_MS;
-    let timeout = batch.actionTimeout(limit);
     let page = this.page;
     if (!page || page.isClosed()) {
+      // Do not open a page for an expired or cancelled batch.
+      batch.checkTime();
       page = await this.openPage();
       await this.adoptPage(page);
-      timeout = batch.actionTimeout(limit);
     }
+    const limit = step.action === "open" ? NAVIGATION_TIMEOUT_MS : DEFAULT_ACTION_TIMEOUT_MS;
+    const timeout = Math.min(limit, batch.checkTime());
     const dialogSignal = this.dialogOpened.signal;
-    const signal = step.action === "dialog" ? batch.signal : AbortSignal.any([batch.signal, dialogSignal]);
+    let signal = batch.signal;
+    if (step.action !== "dialog") signal = AbortSignal.any([signal, dialogSignal]);
     signal.throwIfAborted();
     return {
       page, timeout, signal, dialogSignal, result: batch.result,
@@ -159,21 +167,18 @@ export class BrowserSession {
   }
 
   /** The final page can be a popup. A native dialog may interrupt either the preview or the title. */
-  private async collectResult(batch: Batch, openOnly: boolean): Promise<BrowserResult> {
+  private async collectResult(batch: Batch): Promise<void> {
     const { result } = batch;
     const page = this.page;
-    if (!page || page.isClosed() || batch.signal.aborted) return result;
+    if (!page || page.isClosed() || batch.signal.aborted) return;
     const signal = AbortSignal.any([batch.signal, this.dialogOpened.signal]);
-    const previewRequested = batch.screenshot && !openOnly;
-    const alreadyCaptured = result.screenshotPath || result.screenshotError;
-    if (previewRequested && !alreadyCaptured && !signal.aborted) {
+    if (!signal.aborted) {
       await batch.capture(page, signal);
       if (this.pendingDialog) result.screenshotError = "";
     }
     if (!signal.aborted) {
       try {
-        const title = await raceTimeout(page.title(), batch.remaining(), signal);
-        if (title) result.title = title;
+        result.title = await raceTimeout(page.title(), batch.remaining(), signal) ?? "";
       } catch {
         // A new dialog can interrupt title collection.
       }
@@ -182,7 +187,6 @@ export class BrowserSession {
     if (this.pendingDialog) {
       result.dialog = { type: this.pendingDialog.type(), message: this.pendingDialog.message() };
     }
-    return result;
   }
 
   /** Firefox may acknowledge an answer before the script resumes or opens its next dialog. */
@@ -192,8 +196,7 @@ export class BrowserSession {
     if (accepted) await dialog.accept(dialog.type() === "prompt" ? text : undefined);
     else await dialog.dismiss();
     if (this.pendingDialog !== dialog) return;
-    this.pendingDialog = null;
-    this.dialogOpened = new AbortController();
+    this.clearDialog();
     const resumed = AbortSignal.any([signal, this.dialogOpened.signal]);
     await raceTimeout(page.evaluate(() => true), PAGE_SETTLE_TIMEOUT_MS, resumed).catch(() => undefined);
   }
@@ -212,12 +215,6 @@ async function saveDownload(download: Download): Promise<void> {
   } catch (error) {
     console.error("Download save failed", error);
   }
-}
-
-/** Installs the shim in the current document and future navigations. */
-async function installNameHelper(page: Page): Promise<void> {
-  await page.addInitScript(NAME_HELPER);
-  await page.evaluate(NAME_HELPER);
 }
 
 /** Playwright appends a call log full of noise; the first line is the part the model can act on. */
@@ -259,9 +256,10 @@ export class BrowserSessionManager {
   }
 
   async closeAll(): Promise<void> {
-    const sessions = [...this.sessions.values()];
+    const closing = [];
+    for (const session of this.sessions.values()) closing.push(session.close());
     this.sessions.clear();
-    await Promise.all(sessions.map((session) => session.close()));
+    await Promise.all(closing);
   }
 }
 

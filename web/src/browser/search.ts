@@ -1,6 +1,5 @@
-import type { Page } from "playwright-core";
-import { isBlank, parseHttpUrl } from "../../utils";
-import { browserService, pageFailure } from "./browser-service";
+import { isBlank, parseHttpUrl } from "../utils";
+import { browserService, pageFailure } from "./service";
 import { captureScreenshot, type ScreenshotOptions } from "./screenshot-service";
 
 type SearchEngine = "google" | "bing";
@@ -15,33 +14,44 @@ interface RawSearchResult {
   snippet: string;
 }
 
+const engines = {
+  google: {
+    name: "Google",
+    url: "https://www.google.com/search",
+    countParam: "num",
+    selector: "#search a:has(h3)",
+    readResults: readGoogleResults,
+  },
+  bing: {
+    name: "Bing",
+    url: "https://www.bing.com/search",
+    countParam: "count",
+    selector: "#b_results > li.b_algo",
+    readResults: readBingResults,
+  },
+};
+
 export async function searchWeb(query: string, count: number, engine: SearchEngine, options?: ScreenshotOptions) {
+  const settings = engines[engine];
+  const url = new URL(settings.url);
+  url.searchParams.set("q", query);
+  url.searchParams.set(settings.countParam, String(count));
+  if (engine === "google") url.searchParams.set("udm", "14");
+
   const page = await browserService.openPage();
   try {
-    let results: SearchResult[];
-    if (engine === "google") results = await searchGoogle(page, query, count);
-    else results = await searchBing(page, query, count);
-
+    const waitUntil = engine === "google" ? "load" : "domcontentloaded";
+    await page.goto(url.href, { waitUntil });
+    await page.waitForSelector(settings.selector, { state: "visible" });
+    const items = await page.locator(settings.selector).evaluateAll(settings.readResults);
+    const results = normalizeSearchResults(items, count);
     const screenshot = await captureScreenshot(page, options);
     return { query, results, ...screenshot };
   } catch (error) {
-    const engineName = engine === "google" ? "Google" : "Bing";
-    throw pageFailure(error, `${engineName} search`, "SEARCH_FAILED");
+    throw pageFailure(error, settings.name + " search", "SEARCH_FAILED");
   } finally {
     await browserService.releasePage(page);
   }
-}
-
-async function searchGoogle(page: Page, query: string, count: number): Promise<SearchResult[]> {
-  const searchUrl = new URL("https://www.google.com/search");
-  searchUrl.searchParams.set("q", query);
-  searchUrl.searchParams.set("num", String(count));
-  searchUrl.searchParams.set("udm", "14");
-  await page.goto(searchUrl.href, { waitUntil: "load" });
-  const selector = "#search a:has(h3)";
-  await page.waitForSelector(selector, { state: "visible" });
-  const results = await page.locator(selector).evaluateAll(readGoogleResults);
-  return normalizeSearchResults(results, count);
 }
 
 function readGoogleResults(anchors: Element[]): RawSearchResult[] {
@@ -58,17 +68,6 @@ function readGoogleResults(anchors: Element[]): RawSearchResult[] {
     });
   }
   return results;
-}
-
-async function searchBing(page: Page, query: string, count: number): Promise<SearchResult[]> {
-  const searchUrl = new URL("https://www.bing.com/search");
-  searchUrl.searchParams.set("q", query);
-  searchUrl.searchParams.set("count", String(count));
-  await page.goto(searchUrl.href, { waitUntil: "domcontentloaded" });
-  const selector = "#b_results > li.b_algo";
-  await page.waitForSelector(selector, { state: "visible" });
-  const results = await page.locator(selector).evaluateAll(readBingResults);
-  return normalizeSearchResults(results, count);
 }
 
 function readBingResults(items: Element[]): RawSearchResult[] {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { BrowserContext, Page } from "playwright-core";
-import { BrowserService } from "../src/services/browser/browser-service";
+import { BrowserService } from "../src/browser/service";
 
 interface FakeContext {
   context: BrowserContext;
@@ -101,9 +101,12 @@ test("a failed relaunch is retried by the next request", async (t) => {
   await service.openPage();
 
   service.failNextLaunch = true;
+  service.internalWindowControl = true;
   service.contexts[0].exit();
   await new Promise((resolve) => setImmediate(resolve));
 
+  assert.equal(service.internalWindowControl, false);
+  assert.equal(service.isReady(), false);
   await service.openPage();
   assert.equal(service.launches, 2);
   assert.equal(service.isReady(), true);
