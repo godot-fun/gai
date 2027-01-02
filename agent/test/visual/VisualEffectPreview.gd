@@ -85,11 +85,11 @@ const EFFECT_GROUPS: Dictionary[String, Array] = {
 		Visuals.Type.INTERFACE_DELAMINATION,
 		Visuals.Type.ZERO_GRAVITY,
 		Visuals.Type.RECURSIVE_REALITY_COLLAPSE,
+		Visuals.Type.THERMAL_TRACE,
 	],
 	"Simulation": [
 		Visuals.Type.RIPPLE_SURFACE,
 		Visuals.Type.TURING_BLOOM,
-		Visuals.Type.THERMAL_TRACE,
 		Visuals.Type.INK_FLUID,
 		Visuals.Type.GLASS_RAIN,
 		Visuals.Type.CHLADNI_PLATE,

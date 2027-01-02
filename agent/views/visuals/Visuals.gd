@@ -72,10 +72,10 @@ enum Type {
 	INTERFACE_DELAMINATION,
 	ZERO_GRAVITY,
 	RECURSIVE_REALITY_COLLAPSE,
+	THERMAL_TRACE,
 	# Simulation
 	RIPPLE_SURFACE,
 	TURING_BLOOM,
-	THERMAL_TRACE,
 	INK_FLUID,
 	GLASS_RAIN,
 	CHLADNI_PLATE,
@@ -185,12 +185,12 @@ static func create(visual_type: Type) -> VisualEffect:
 			return ZeroGravity.new()
 		Type.RECURSIVE_REALITY_COLLAPSE:
 			return RecursiveRealityCollapse.new()
+		Type.THERMAL_TRACE:
+			return ThermalTrace.new()
 		Type.RIPPLE_SURFACE:
 			return RippleSurface.new()
 		Type.TURING_BLOOM:
 			return TuringBloom.new()
-		Type.THERMAL_TRACE:
-			return ThermalTrace.new()
 		Type.INK_FLUID:
 			return InkFluid.new()
 		Type.GLASS_RAIN:
