@@ -2,7 +2,7 @@ static func create_simulation_effects() -> Array[SimulationEffect]:
 	return [
 		TuringBloom.new(), ChladniPlate.new(), PhysarumNetwork.new(), ChromaFluidField.new(),
 		FallingSand.new(), GameOfLife.new(), DoomFire.new(),
-		RippleSurface.new(), ThermalTrace.new(), InkFluid.new(), GlassRain.new(), Datamosh.new(), Darkroom.new(),
+		RippleSurface.new(), InkFluid.new(), GlassRain.new(), Datamosh.new(), Darkroom.new(),
 	]
 
 

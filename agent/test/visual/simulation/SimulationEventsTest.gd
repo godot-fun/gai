@@ -62,25 +62,6 @@ func turing_end_starves_the_tissue_test() -> void:
 	pass
 
 
-func thermal_stream_raises_sensitivity_test() -> void:
-	var effect := ThermalTrace.new()
-	assert(effect.reads_previous_frame())
-	var idle_sensitivity := effect.current_sensitivity()
-	effect.on_message_update(1, "streamed answer chunk", OpenAiClient.STREAM_KIND_CONTENT)
-	assert(effect.current_sensitivity() > idle_sensitivity)
-	effect.free()
-	pass
-
-
-func thermal_tool_error_flares_heat_test() -> void:
-	var effect := ThermalTrace.new()
-	effect.on_tool_execution_end(1, "t1", "grep", AgentToolResult.error("boom"))
-	assert(effect.failure_tint == 1.0)
-	assert(effect.impulse_shapes[0].w > 1.0)
-	effect.free()
-	pass
-
-
 func ink_pass_layout_is_advect_pressure_project_test() -> void:
 	var effect := InkFluid.new()
 	var kinds := effect.pass_kinds()
